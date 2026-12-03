@@ -493,6 +493,9 @@
       userZoom = false;
       fit();
     });
+    root.addEventListener("click", (e) => {
+      if (!e.target.closest(".node, .link")) hideTip(true);
+    });
   }
 
   function fit() {
@@ -518,8 +521,8 @@
   }
 
   function showTip(kind, obj, event, pin = false) {
+    if (!pin && tipPinned) return;
     if (pin) tipPinned = true;
-    const wasHidden = tipEl.hidden;
     tipEl.textContent = "";
     const head = el("div", "tip-head");
     const h = el("strong", "", kind === "node" ? obj.name : `${nodes.get(obj.a)?.name || obj.a} ↔ ${nodes.get(obj.b)?.name || obj.b}`);
@@ -573,7 +576,7 @@
     }
 
     tipEl.hidden = false;
-    if (wasHidden || pin) moveTip(event);
+    placeTip(event);
   }
 
   function row(label, value) {
@@ -584,7 +587,11 @@
   }
 
   function moveTip(event) {
-    if (tipEl.hidden) return;
+    if (tipEl.hidden || tipPinned) return;
+    placeTip(event);
+  }
+
+  function placeTip(event) {
     let x = event.clientX + 14, y = event.clientY + 14;
     const tw = tipEl.offsetWidth, th = tipEl.offsetHeight;
     if (x + tw > window.innerWidth - 8) x = event.clientX - tw - 14;
