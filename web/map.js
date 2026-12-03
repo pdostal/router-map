@@ -17,6 +17,7 @@
   let nodes = new Map(), links = new Map();
   let linkGroups = new Map(), lineByKey = new Map();
   let draggingNode = null;
+  let initialPositions = new Map();
 
   init();
 
@@ -31,6 +32,9 @@
     }
     W = state.data.canvas[0];
     H = state.data.canvas[1];
+    initialPositions = new Map(
+      state.data.nodes.map((n) => [n.id, n.position ? [...n.position] : null]),
+    );
     if (state.data.changes_available) {
       try {
         state.changes = await fetchJson("changes.json");
@@ -56,6 +60,50 @@
       if (e.key === "Escape") hideTip(true);
     });
     applyFocus();
+  }
+
+  function movedNodes() {
+    return state.data.nodes.filter((n) => {
+      const start = initialPositions.get(n.id);
+      if (!start || !n.position) return false;
+      return (
+        Math.abs(start[0] - n.position[0]) > 0.1 ||
+        Math.abs(start[1] - n.position[1]) > 0.1
+      );
+    });
+  }
+
+  function updateDownloadButton() {
+    const btn = $("download-positions");
+    const count = movedNodes().length;
+    btn.disabled = count === 0;
+    btn.textContent = count ? `Download positions (${count})` : "Download positions";
+  }
+
+  function downloadPositions() {
+    const moved = movedNodes();
+    if (!moved.length) return;
+    const esc = (s) => String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const lines = [
+      "# router-map moved positions",
+      "# paste each pair into the matching [[router]] or [[device]] block",
+      "",
+    ];
+    for (const n of moved) {
+      lines.push(`name = "${esc(n.name)}"`);
+      lines.push(`position = [${n.position[0].toFixed(1)}, ${n.position[1].toFixed(1)}]`);
+      lines.push(`# router-id ${n.router_id || "unknown"}`);
+      lines.push("");
+    }
+    const d = new Date();
+    const p = (v) => String(v).padStart(2, "0");
+    const name = `router-map-positions-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.toml`;
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   function renderMeta() {
@@ -112,6 +160,7 @@
       state.showChanges = e.target.checked;
       applyChanges();
     });
+    $("download-positions").addEventListener("click", downloadPositions);
     const badge = $("warnings-badge");
     badge.addEventListener("click", () => {
       for (const w of state.data.warnings) console.warn(w);
@@ -258,6 +307,7 @@
             `[router-map] ${n.name} (${n.id}) position = [${n.position[0].toFixed(1)}, ${n.position[1].toFixed(1)}]`,
           );
         }
+        updateDownloadButton();
       });
       g.addEventListener("pointercancel", () => {
         draggingNode = null;
