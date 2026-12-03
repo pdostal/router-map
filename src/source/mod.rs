@@ -1,4 +1,3 @@
 mod routeros;
 
-pub use routeros::PolledRouter;
-pub use routeros::poll_all;
+pub use routeros::{PolledRouter, RowLsa, poll_all};

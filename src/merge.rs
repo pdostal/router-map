@@ -28,7 +28,7 @@ pub async fn build(
     }
 
     let mut resolver = Resolver::new(cfg.global.resolve, dns_names(cfg)).await;
-    let lookup = build_lookup(cfg, &mut resolver).await;
+    let lookup = build_lookup(cfg, &polled, &mut resolver).await;
     let mut links: BTreeMap<(String, String, String, String, u8), Link> = BTreeMap::new();
 
     for router in &polled {
@@ -74,17 +74,22 @@ pub async fn build(
         );
 
         for n in &router.neighbors {
+            let peer_key = if n.router_id.is_empty() {
+                n.address.as_str()
+            } else {
+                n.router_id.as_str()
+            };
             let peer_id = match lookup
                 .get(&norm(&n.router_id))
                 .or_else(|| lookup.get(&norm(&n.address)))
             {
                 Some(id) => id.clone(),
                 None => {
-                    let id = auto_id(&n.address);
+                    let id = auto_id(peer_key);
                     let name = resolver
-                        .reverse(&n.address)
+                        .reverse(peer_key)
                         .await
-                        .unwrap_or_else(|| n.address.clone());
+                        .unwrap_or_else(|| peer_key.to_string());
                     warnings.push(format!("unmatched peer {} ({})", name, n.address));
                     nodes
                         .entry(id.clone())
@@ -92,6 +97,17 @@ pub async fn build(
                     id
                 }
             };
+            if let Some(node) = nodes.get_mut(&peer_id)
+                && !node.addresses.iter().any(|a| a == &n.address)
+            {
+                node.addresses.push(n.address.clone());
+            }
+            if !n.router_id.is_empty()
+                && let Some(node) = nodes.get_mut(&peer_id)
+            {
+                node.kind = "router".into();
+                node.router_id = Some(n.router_id.clone());
+            }
             let instance = router
                 .instances
                 .iter()
@@ -134,6 +150,8 @@ pub async fn build(
                 state: n.state.clone(),
                 adjacency: n.adjacency.clone(),
                 last_seen: now.clone(),
+                source: "neighbor".into(),
+                paths: vec![],
             };
             if !link
                 .directions
@@ -143,10 +161,124 @@ pub async fn build(
                 link.directions.push(dir);
             }
         }
+
+        let topo = crate::lsa::parse(&router.lsa_rows, &router.instances);
+        for rid in &topo.router_ids {
+            ensure_router_node(&mut nodes, &lookup, &mut resolver, rid).await;
+        }
+        for (rid, versions) in &topo.versions {
+            let id = node_id_for(&lookup, rid);
+            if let Some(node) = nodes.get_mut(&id) {
+                for (instance, version) in versions {
+                    if !node.ospf.instances.iter().any(|i| &i.name == instance) {
+                        node.ospf.instances.push(crate::model::InstanceInfo {
+                            name: instance.clone(),
+                            version: *version,
+                            router_id: rid.clone(),
+                            vrf: String::new(),
+                        });
+                    }
+                }
+            }
+        }
+        for (rid, areas) in &topo.areas {
+            let id = node_id_for(&lookup, rid);
+            if let Some(node) = nodes.get_mut(&id) {
+                for (instance, area) in areas {
+                    if !node
+                        .ospf
+                        .areas
+                        .iter()
+                        .any(|a| &a.instance == instance && &a.name == area)
+                    {
+                        node.ospf.areas.push(AreaInfo {
+                            name: area.clone(),
+                            area_id: area_id_for(router, instance, area),
+                            area_type: String::new(),
+                            instance: instance.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        for (rid, networks) in &topo.networks {
+            let id = node_id_for(&lookup, rid);
+            if let Some(node) = nodes.get_mut(&id) {
+                node.ospf.local_networks.extend(networks.iter().cloned());
+            }
+        }
+        for edge in &topo.edges {
+            let from = ensure_router_node(&mut nodes, &lookup, &mut resolver, &edge.from).await;
+            let to = ensure_router_node(&mut nodes, &lookup, &mut resolver, &edge.to).await;
+            if from == to {
+                continue;
+            }
+            let (a, b) = if from <= to {
+                (from.clone(), to.clone())
+            } else {
+                (to.clone(), from.clone())
+            };
+            let area_id = area_id_for(router, &edge.instance, &edge.area);
+            let key = (
+                a.clone(),
+                b.clone(),
+                edge.area.clone(),
+                edge.instance.clone(),
+                edge.version,
+            );
+            let link = links.entry(key).or_insert_with(|| Link {
+                a,
+                b,
+                area: edge.area.clone(),
+                area_id,
+                instance: edge.instance.clone(),
+                version: edge.version,
+                directions: vec![],
+            });
+            let path = match &edge.local {
+                Some(local) => format!("{local} / {}", edge.metric),
+                None => edge.metric.to_string(),
+            };
+            if let Some(dir) = link.directions.iter_mut().find(|d| d.from == from) {
+                dir.cost = Some(dir.cost.map_or(edge.metric, |c| c.min(edge.metric)));
+                if dir.source == "neighbor" {
+                    dir.source = "neighbor+lsa".into();
+                } else if dir.source.is_empty() {
+                    dir.source = "lsa".into();
+                }
+                if !dir.paths.contains(&path) {
+                    dir.paths.push(path);
+                }
+            } else {
+                link.directions.push(Directional {
+                    from,
+                    to_addr: None,
+                    iface: None,
+                    cost: Some(edge.metric),
+                    state: "Full".into(),
+                    adjacency: None,
+                    last_seen: now.clone(),
+                    source: "lsa".into(),
+                    paths: vec![path],
+                });
+            }
+        }
     }
 
     for link in links.values_mut() {
         link.directions.sort_by(|x, y| x.from.cmp(&y.from));
+        for dir in &mut link.directions {
+            dir.paths.sort();
+            dir.paths.dedup();
+        }
+    }
+    for node in nodes.values_mut() {
+        node.ospf.local_networks.sort();
+        node.ospf.local_networks.dedup();
+        node.ospf.instances.sort_by(|a, b| a.name.cmp(&b.name));
+        node.ospf
+            .areas
+            .sort_by(|a, b| (&a.instance, &a.name).cmp(&(&b.instance, &b.name)));
     }
 
     // Routers that were not part of the poll result (rare) stay unreachable.
@@ -283,6 +415,38 @@ fn auto_node(id: &str, name: &str, address: &str) -> Node {
     }
 }
 
+fn node_id_for(lookup: &HashMap<String, String>, router_id: &str) -> String {
+    lookup
+        .get(&norm(router_id))
+        .cloned()
+        .unwrap_or_else(|| auto_id(router_id))
+}
+
+async fn ensure_router_node(
+    nodes: &mut BTreeMap<String, Node>,
+    lookup: &HashMap<String, String>,
+    resolver: &mut Resolver,
+    router_id: &str,
+) -> String {
+    let id = node_id_for(lookup, router_id);
+    if let Some(node) = nodes.get_mut(&id) {
+        node.router_id = Some(router_id.to_string());
+        if !node.addresses.iter().any(|a| a == router_id) {
+            node.addresses.push(router_id.to_string());
+        }
+        return id;
+    }
+    let name = resolver
+        .reverse(router_id)
+        .await
+        .unwrap_or_else(|| router_id.to_string());
+    let mut node = auto_node(&id, &name, router_id);
+    node.kind = "router".into();
+    node.router_id = Some(router_id.to_string());
+    nodes.insert(id.clone(), node);
+    id
+}
+
 fn dns_names(cfg: &Config) -> Vec<String> {
     let mut names = vec![];
     for r in &cfg.routers {
@@ -303,8 +467,19 @@ fn dns_names(cfg: &Config) -> Vec<String> {
     names
 }
 
-async fn build_lookup(cfg: &Config, resolver: &mut Resolver) -> HashMap<String, String> {
+async fn build_lookup(
+    cfg: &Config,
+    polled: &[PolledRouter],
+    resolver: &mut Resolver,
+) -> HashMap<String, String> {
     let mut map = HashMap::new();
+    for p in polled {
+        for i in &p.instances {
+            if !i.router_id.is_empty() {
+                map.insert(norm(&i.router_id), p.name.clone());
+            }
+        }
+    }
     for r in &cfg.routers {
         map.insert(norm(&r.name), r.name.clone());
         map.insert(norm(&r.host), r.name.clone());
@@ -355,6 +530,10 @@ fn area_for(router: &PolledRouter, instance: &str, area: &str) -> AreaInfo {
             area_id: area.into(),
             ..Default::default()
         })
+}
+
+fn area_id_for(router: &PolledRouter, instance: &str, area: &str) -> String {
+    area_for(router, instance, area).area_id
 }
 
 fn local_networks(router: &PolledRouter) -> Vec<String> {

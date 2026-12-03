@@ -129,6 +129,10 @@ pub struct Directional {
     pub state: String,
     pub adjacency: Option<String>,
     pub last_seen: String,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub paths: Vec<String>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]

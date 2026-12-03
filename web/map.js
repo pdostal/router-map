@@ -15,6 +15,7 @@
   let view = { k: 1, x: 0, y: 0 }, userZoom = false;
   let tipPinned = false, tipEl;
   let nodes = new Map(), links = new Map();
+  let linkGroups = new Map(), lineByKey = new Map();
 
   init();
 
@@ -58,7 +59,10 @@
 
   function renderMeta() {
     const d = state.data;
-    $("meta").textContent = `${d.nodes.length} nodes · ${d.links.length} links · ${fmtTime(d.generated_at)}`;
+    const pairs = new Set(
+      d.links.map((l) => (l.a < l.b ? `${l.a}|${l.b}` : `${l.b}|${l.a}`)),
+    ).size;
+    $("meta").textContent = `${d.nodes.length} nodes · ${pairs} links · ${fmtTime(d.generated_at)}`;
   }
 
   function renderWarnings() {
@@ -134,49 +138,52 @@
     viewport.append(ghosts, linkLayer, labelLayer, nodeLayer);
     nodes = new Map(state.data.nodes.map((n) => [n.id, n]));
     links = new Map();
-    for (const l of state.data.links) links.set(linkKey(l), l);
-
-    const pairCount = new Map();
+    linkGroups = new Map();
+    lineByKey = new Map();
     for (const l of state.data.links) {
-      const k = l.a < l.b ? `${l.a}|${l.b}` : `${l.b}|${l.a}`;
-      pairCount.set(k, (pairCount.get(k) || 0) + 1);
+      links.set(linkKey(l), l);
+      const [a, b] = l.a < l.b ? [l.a, l.b] : [l.b, l.a];
+      const gk = `${a}|${b}`;
+      let group = linkGroups.get(gk);
+      if (!group) {
+        group = { key: gk, a, b, links: [] };
+        linkGroups.set(gk, group);
+      }
+      group.links.push(l);
     }
-    const pairIdx = new Map();
 
-    for (const l of state.data.links) {
-      const a = nodes.get(l.a), b = nodes.get(l.b);
+    for (const group of linkGroups.values()) {
+      const a = nodes.get(group.a), b = nodes.get(group.b);
       if (!a || !b || !a.position || !b.position) continue;
-      const pk = l.a < l.b ? `${l.a}|${l.b}` : `${l.b}|${l.a}`;
-      const idx = pairIdx.get(pk) || 0;
-      pairIdx.set(pk, idx + 1);
-      const off = (idx - (pairCount.get(pk) - 1) / 2) * 8;
-      const [x1, y1, x2, y2] = endpoints(a.position, b.position, W, H, off);
-      const cost = linkCost(l);
+      const [x1, y1, x2, y2] = endpoints(a.position, b.position, W, H, 0);
+      const cost = linkCost(group);
       const width = costWidth(cost);
+      const first = group.links[0];
       const line = svg("line", {
         x1, y1, x2, y2,
-        class: `link ${linkStateClass(l)} ${costClass(cost)}`,
+        class: `link ${linkStateClass(group)} ${costClass(cost)}`,
         "stroke-width": width,
-        "data-key": linkKey(l),
+        "data-key": linkKey(first),
       });
-      line.addEventListener("pointerenter", (e) => showTip("link", l, e));
+      for (const l of group.links) lineByKey.set(linkKey(l), line);
+      line.addEventListener("pointerenter", (e) => showTip("linkgroup", group, e));
       line.addEventListener("pointermove", moveTip);
       line.addEventListener("pointerleave", () => hideTip());
       line.addEventListener("pointerdown", (e) => e.stopPropagation());
       line.addEventListener("click", (e) => {
         e.stopPropagation();
-        showTip("link", l, e, true);
+        showTip("linkgroup", group, e, true);
       });
       linkLayer.append(line);
 
       if (state.showCosts) {
         const t = svg("text", {
-          x: (x1 + x2) / 2 + off * 2,
+          x: (x1 + x2) / 2,
           y: (y1 + y2) / 2,
           class: "cost-label",
           "text-anchor": "middle",
         });
-        t.textContent = costText(l);
+        t.textContent = cost === null ? "–" : String(cost);
         labelLayer.append(t);
       }
     }
@@ -299,13 +306,19 @@
     return `${l.a}|${l.b}|${l.area}|${l.instance}|${l.version}`;
   }
 
-  function linkStateClass(l) {
-    const full = l.directions.length > 0 && l.directions.every((d) => d.state === "Full");
-    return full && l.directions.length === 2 ? "full" : "partial";
+  function linkStateClass(group) {
+    const dirs = group.links.flatMap((l) => l.directions);
+    const lsa = dirs.some((d) => (d.source || "").includes("lsa"));
+    const full =
+      lsa || (dirs.length > 1 && dirs.every((d) => d.state === "Full"));
+    return full ? "full" : "partial";
   }
 
-  function linkCost(l) {
-    const vals = l.directions.map((d) => d.cost).filter((c) => c !== null && c !== undefined);
+  function linkCost(group) {
+    const vals = group.links
+      .flatMap((l) => l.directions)
+      .map((d) => d.cost)
+      .filter((c) => c !== null && c !== undefined);
     return vals.length ? Math.min(...vals) : null;
   }
 
@@ -323,16 +336,6 @@
     let i = breaks.findIndex((b) => cost <= b);
     if (i < 0) i = breaks.length - 1;
     return `cost-${i}`;
-  }
-
-  function costText(l) {
-    const ca = l.directions.find((d) => d.from === l.a)?.cost;
-    const cb = l.directions.find((d) => d.from === l.b)?.cost;
-    if (ca !== null && ca !== undefined && cb !== null && cb !== undefined) {
-      return ca === cb ? String(ca) : `${ca}/${cb}`;
-    }
-    const one = ca ?? cb;
-    return one === null || one === undefined ? "–" : String(one);
   }
 
   function drawGhosts(layer) {
@@ -380,12 +383,14 @@
         setTimeout(() => g.classList.remove("changed-pulse"), 4000);
       }
     });
+    const lines = new Set();
     for (const key of changedLinks) {
-      const line = root.querySelector(`.link[data-key="${cssEscape(key)}"]`);
-      if (line) {
-        line.classList.add("changed", "changed-pulse");
-        setTimeout(() => line.classList.remove("changed-pulse"), 4000);
-      }
+      const line = lineByKey.get(key);
+      if (line) lines.add(line);
+    }
+    for (const line of lines) {
+      line.classList.add("changed", "changed-pulse");
+      setTimeout(() => line.classList.remove("changed-pulse"), 4000);
     }
   }
 
@@ -422,9 +427,9 @@
       if (ok) visible.add(n.id);
       if (g) g.classList.toggle("dim", !ok);
     }
-    for (const l of state.data.links) {
-      const line = root.querySelector(`.link[data-key="${cssEscape(linkKey(l))}"]`);
-      if (line) line.classList.toggle("dim", !(visible.has(l.a) && visible.has(l.b)));
+    for (const group of linkGroups.values()) {
+      const line = lineByKey.get(linkKey(group.links[0]));
+      if (line) line.classList.toggle("dim", !(visible.has(group.a) && visible.has(group.b)));
     }
   }
 
@@ -538,15 +543,22 @@
       }
       if (obj.ospf?.local_networks?.length) tipEl.append(row("Local nets", obj.ospf.local_networks.join(", ")));
       if (obj.ospf?.external_networks?.length) tipEl.append(row("External", `${obj.ospf.external_networks.slice(0, 8).join(", ")}${obj.ospf.external_networks.length > 8 ? " …" : ""}`));
-    } else {
-      tipEl.append(row("Area", `${obj.area} (${obj.area_id})`));
-      tipEl.append(row("Instance", `${obj.instance} (OSPFv${obj.version})`));
-      for (const d of obj.directions) {
-        const from = nodes.get(d.from)?.name || d.from;
-        const bits = [`cost ${d.cost ?? "?"}`, d.iface, d.state, d.adjacency ? `for ${d.adjacency}` : null].filter(Boolean).join(" · ");
-        tipEl.append(row(from, bits));
+    } else if (kind === "linkgroup") {
+      for (const l of obj.links) {
+        tipEl.append(row(`OSPFv${l.version}`, `${l.instance} · ${l.area} (${l.area_id})`));
+        for (const d of l.directions) {
+          const from = nodes.get(d.from)?.name || d.from;
+          const bits = [
+            `cost ${d.cost ?? "?"}`,
+            d.iface,
+            d.state,
+            d.adjacency ? `for ${d.adjacency}` : null,
+            (d.source || "").includes("lsa") ? "from LSDB" : null,
+            d.paths?.length ? d.paths.join(", ") : null,
+          ].filter(Boolean).join(" · ");
+          tipEl.append(row(from, bits));
+        }
       }
-      if (obj.directions.length === 1) tipEl.append(el("div", "tip-note", "one-way observation"));
     }
 
     tipEl.hidden = false;

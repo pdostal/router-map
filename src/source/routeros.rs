@@ -22,6 +22,7 @@ pub struct PolledRouter {
     pub neighbors: Vec<NeighborInfo>,
     pub ip_addresses: Vec<RowIpAddress>,
     pub ipv6_addresses: Vec<RowIpAddress>,
+    pub lsa_rows: Vec<RowLsa>,
     pub external_networks: Vec<String>,
     pub lsa_counts: BTreeMap<String, usize>,
     pub error: Option<String>,
@@ -112,6 +113,12 @@ pub struct RowLsa {
     pub lsa_type: String,
     #[serde(default)]
     pub id: String,
+    #[serde(default)]
+    pub area: String,
+    #[serde(default)]
+    pub originator: String,
+    #[serde(default)]
+    pub body: String,
 }
 
 pub async fn poll_all(cfg: &Config) -> Vec<PolledRouter> {
@@ -262,7 +269,7 @@ async fn poll_inner(cfg: &Config, router: &RouterConfig, out: &mut PolledRouter)
         cfg,
         &api,
         "/routing/ospf/lsa/print",
-        Some(&[(".proplist", "instance,area,type,id,originator")]),
+        Some(&[(".proplist", "instance,area,type,id,originator,body")]),
     )
     .await
     {
@@ -284,8 +291,9 @@ async fn poll_inner(cfg: &Config, router: &RouterConfig, out: &mut PolledRouter)
             && lsa.id != "0.0.0.0"
             && lsa.id != "::"
         {
-            out.external_networks.push(lsa.id);
+            out.external_networks.push(lsa.id.clone());
         }
+        out.lsa_rows.push(lsa);
     }
     out.external_networks.sort();
     out.external_networks.dedup();

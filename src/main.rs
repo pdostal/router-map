@@ -8,6 +8,7 @@ mod assets;
 mod changes;
 mod config;
 mod dns;
+mod lsa;
 mod merge;
 mod model;
 mod render;

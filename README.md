@@ -4,7 +4,8 @@ Static OSPF topology map generator for MikroTik RouterOS v7.
 
 Polls one or more routers over the RouterOS API, collects OSPFv2/OSPFv3
 neighbours, merges them with manually placed devices, and writes a small static
-site:
+site. Router-LSAs are decoded as well, so a single router can expose the whole
+area, not just its direct neighbours.
 
 - `index.html` + `data.json` — interactive map
 - `changes.html` + `changes.json` — bounded change history
