@@ -122,6 +122,10 @@ podman run --rm \
 
 `/out` and `/changes` must be writable by UID 65532.
 
+Logs go to stdout/stderr at `info` level by default. View them with
+`podman logs -f router-map`; override with `-e RUST_LOG=debug` or the Quadlet
+`Environment=RUST_LOG=debug`.
+
 Build locally with `podman build -t router-map .` instead of pulling.
 
 ## Deployment
