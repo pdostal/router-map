@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use crate::config::Config;
 use crate::model::{Change, Counts, Directional, Graph, Link, Node, Run};
 
-type LinkKey = (String, String, String, String, String, u8);
+type LinkKey = (String, String, String, u8);
 
 pub fn diff(
     _cfg: &Config,
@@ -352,17 +352,12 @@ fn link_map(graph: &Graph) -> BTreeMap<LinkKey, &Link> {
             } else {
                 (l.b.clone(), l.a.clone())
             };
-            (
-                (
-                    a,
-                    b,
-                    l.area.clone(),
-                    l.area_id.clone(),
-                    l.instance.clone(),
-                    l.version,
-                ),
-                l,
-            )
+            let area = if l.area_id.is_empty() {
+                l.area.clone()
+            } else {
+                l.area_id.clone()
+            };
+            ((a, b, area, l.version), l)
         })
         .collect()
 }

@@ -29,7 +29,7 @@ pub async fn build(
 
     let mut resolver = Resolver::new(cfg.global.resolve, dns_names(cfg)).await;
     let lookup = build_lookup(cfg, &polled, &mut resolver).await;
-    let mut links: BTreeMap<(String, String, String, String, u8), Link> = BTreeMap::new();
+    let mut links: BTreeMap<(String, String, String, u8), Link> = BTreeMap::new();
 
     for router in &polled {
         let node_id = router.name.clone();
@@ -121,13 +121,12 @@ pub async fn build(
             } else {
                 (peer_id.clone(), node_id.clone())
             };
-            let key = (
-                a.clone(),
-                b.clone(),
-                n.area.clone(),
-                n.instance.clone(),
-                version,
-            );
+            let area_key = if area.area_id.is_empty() {
+                area.name.clone()
+            } else {
+                area.area_id.clone()
+            };
+            let key = (a.clone(), b.clone(), area_key, version);
             let link = links.entry(key.clone()).or_insert_with(|| Link {
                 a,
                 b,
@@ -219,13 +218,12 @@ pub async fn build(
                 (to.clone(), from.clone())
             };
             let area_id = area_id_for(router, &edge.instance, &edge.area);
-            let key = (
-                a.clone(),
-                b.clone(),
-                edge.area.clone(),
-                edge.instance.clone(),
-                edge.version,
-            );
+            let area_key = if area_id.is_empty() {
+                edge.area.clone()
+            } else {
+                area_id.clone()
+            };
+            let key = (a.clone(), b.clone(), area_key, edge.version);
             let link = links.entry(key).or_insert_with(|| Link {
                 a,
                 b,
