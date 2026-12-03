@@ -130,7 +130,7 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 @media (prefers-color-scheme: dark) { .veil { fill: #000; opacity: var(--veil-dark); } }
 .grid-line { fill: none; stroke: var(--line); stroke-width: 1; opacity: 0.5; }
 
-.link { stroke: var(--line); stroke-opacity: 0.75; }
+.link { stroke: var(--line); stroke-opacity: 0.75; vector-effect: non-scaling-stroke; }
 .link.cost-0 { stroke: var(--cost-0); }
 .link.cost-1 { stroke: var(--cost-1); }
 .link.cost-2 { stroke: var(--cost-2); }
@@ -182,7 +182,7 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 
 .ghost-ring { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 4; }
 .ghost-label { fill: var(--muted); font-size: 12px; text-decoration: line-through; }
-.ghost-link { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 5; opacity: 0.7; }
+.ghost-link { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 5; opacity: 0.7; vector-effect: non-scaling-stroke; }
 .ghosts { pointer-events: none; }
 
 .legend {

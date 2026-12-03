@@ -199,9 +199,10 @@
         "data-id": n.id,
       });
       const size = n.icon_size || 32;
-      g.append(svg("circle", { r: size / 2 + 6, class: "ring" }));
+      const body = svg("g", { class: "node-body" });
+      body.append(svg("circle", { r: size / 2 + 6, class: "ring" }));
       if (n.icon) {
-        g.append(svg("image", {
+        body.append(svg("image", {
           href: n.icon,
           x: -size / 2,
           y: -size / 2,
@@ -214,7 +215,8 @@
       label.textContent = n.name;
       label.dataset.auto = String(n.kind === "discovered");
       label.dataset.priority = n.kind === "router" ? "0" : n.kind === "device" ? "1" : "2";
-      g.append(label);
+      body.append(label);
+      g.append(body);
       g.addEventListener("pointerenter", (e) => showTip("node", n, e));
       g.addEventListener("pointermove", moveTip);
       g.addEventListener("pointerleave", () => hideTip());
@@ -436,20 +438,21 @@
   function layoutLabels() {
     if (!root) return;
     const labels = [...root.querySelectorAll(".node-label")];
+    labels.forEach((t) => {
+      t.style.display = "";
+    });
     labels.sort((a, b) => Number(a.dataset.priority) - Number(b.dataset.priority));
     const placed = [];
-    const showAuto = view.k >= 1.2;
     for (const t of labels) {
-      const isAuto = t.dataset.auto === "true";
-      if (isAuto && !showAuto) {
+      const r = t.getBoundingClientRect();
+      if (!r.width || !r.height) {
         t.style.display = "none";
         continue;
       }
-      const x = Number(t.parentNode.getAttribute("transform").match(/translate\(([-\d.]+)/)?.[1] || 0);
-      const y = Number(t.parentNode.getAttribute("transform").match(/translate\([-\d.]+ ([-\d.]+)/)?.[1] || 0);
-      const w = t.textContent.length * 6.5;
-      const rect = { x: x - w / 2, y: y + 8, w, h: 14 };
-      const hit = placed.some((p) => !(rect.x + rect.w < p.x || p.x + p.w < rect.x || rect.y + rect.h < p.y || p.y + p.h < rect.y));
+      const rect = { x: r.left - 2, y: r.top - 2, w: r.width + 4, h: r.height + 4 };
+      const hit = placed.some(
+        (p) => !(rect.x + rect.w < p.x || p.x + p.w < rect.x || rect.y + rect.h < p.y || p.y + p.h < rect.y),
+      );
       t.style.display = hit ? "none" : "";
       if (!hit) placed.push(rect);
     }
@@ -503,6 +506,14 @@
 
   function applyView() {
     viewport.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
+    const inv = 1 / view.k;
+    root.querySelectorAll(".node-body").forEach((g) => {
+      g.setAttribute("transform", `scale(${inv})`);
+    });
+    root.querySelectorAll(".cost-label").forEach((t) => {
+      t.setAttribute("font-size", (12 * inv).toFixed(2));
+      t.style.strokeWidth = `${3 * inv}px`;
+    });
     layoutLabels();
   }
 
