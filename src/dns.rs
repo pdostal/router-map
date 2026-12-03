@@ -39,7 +39,7 @@ impl Resolver {
         )
         .await
         {
-            Ok(Ok(Ok(ips))) => ips,
+            Ok(Ok(Ok(ips))) => ips.collect(),
             _ => vec![],
         };
         self.forward.insert(host.to_string(), ips.clone());
