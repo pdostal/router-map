@@ -1,0 +1,48 @@
+[global]
+title = "Router map"
+# Relative paths resolve against this config file.
+background_light = "map-light.png"
+background_dark = "map-dark.png"
+veil_light = 0.10
+veil_dark = 0.30
+canvas = [1600, 1000]
+output = "out"
+changes_output = "out"
+changes = true
+map_url = ""
+watch = 300
+timeout = 10
+total_timeout = 30
+retries = 0
+resolve = true
+link_cost_breaks = [10, 20, 45, 60, 100]
+history_runs = 200
+redact = ["address", "sysinfo"]
+
+[[router]]
+name = "rb5009"
+type = "routeros"
+host = "rb5009.example.net"
+port = 8728
+transport = "plain"
+insecure = false
+user = "service"
+password = "change-me"
+addresses = ["192.0.2.1"]
+router_id = "192.0.2.1"
+versions = [2, 3]
+instances = []
+desc = "Example router"
+tags = ["mikrotik"]
+icon = "icons/mikrotik.svg"
+icon_size = 32
+position = [0, 0]
+
+[[device]]
+name = "not-polled-switch"
+desc = "Manually placed device"
+tags = ["switch"]
+icon = "icons/device.svg"
+icon_size = 32
+position = [-120, 80]
+addresses = ["192.0.2.50"]

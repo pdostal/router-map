@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Router changes</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="assets/style.css" />
+  </head>
+  <body data-page="changes">
+    <header class="topbar">
+      <nav class="nav">
+        <a id="map-link" href="index.html" hidden>Map</a>
+        <a class="active" href="changes.html">Changes</a>
+      </nav>
+      <h1>Changes</h1>
+      <div id="meta" class="meta"></div>
+      <div class="controls">
+        <input id="search" type="search" placeholder="Search changes" autocomplete="off" />
+        <select id="type-filter" aria-label="Change type">
+          <option value="">All types</option>
+        </select>
+      </div>
+    </header>
+    <main class="changes-wrap">
+      <table id="changes-table">
+        <thead>
+          <tr><th>Time</th><th>Type</th><th>Object</th><th>Change</th><th>Area / instance</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <div id="empty" class="empty" hidden>No changes recorded</div>
+    </main>
+    <script src="assets/common.js"></script>
+    <script src="assets/changes.js"></script>
+  </body>
+</html>

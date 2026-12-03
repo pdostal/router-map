@@ -1,0 +1,9 @@
+services:
+  router-map:
+    image: ghcr.io/pdostal/router-map:latest
+    command: ["--config", "/config/config.toml", "--output", "/out", "--changes-output", "/out", "--watch", "300"]
+    volumes:
+      - ./config.toml:/config/config.toml:ro
+      - ./icons:/config/icons:ro
+      - ./out:/out
+    restart: unless-stopped

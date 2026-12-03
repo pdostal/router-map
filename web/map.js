@@ -1,0 +1,604 @@
+(() => {
+  const { fetchJson, fmtTime, el, svg, statusLabel } = window.RM;
+  const $ = (id) => document.getElementById(id);
+  const state = {
+    data: null,
+    changes: null,
+    latest: null,
+    tags: new Set(),
+    query: "",
+    showCosts: false,
+    showDiscovered: true,
+    showChanges: true,
+  };
+  let wrap, root, viewport, W = 1600, H = 1000;
+  let view = { k: 1, x: 0, y: 0 }, userZoom = false;
+  let tipPinned = false, tipEl;
+  let nodes = new Map(), links = new Map();
+
+  init();
+
+  async function init() {
+    wrap = $("map-wrap");
+    tipEl = $("tooltip");
+    try {
+      state.data = await fetchJson("data.json");
+    } catch (e) {
+      showError(e);
+      return;
+    }
+    W = state.data.canvas[0];
+    H = state.data.canvas[1];
+    if (state.data.changes_available) {
+      try {
+        state.changes = await fetchJson("changes.json");
+        state.latest = (state.changes.runs || []).filter((r) => !r.baseline).at(-1) || null;
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+    if (state.latest) $("changes-link").hidden = false;
+    else $("changes-toggle-wrap").hidden = true;
+    document.title = `${state.data.title} — map`;
+    $("title").textContent = state.data.title;
+    renderMeta();
+    renderWarnings();
+    buildTags();
+    bindControls();
+    render();
+    fit();
+    window.addEventListener("resize", () => {
+      if (!userZoom) fit();
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") hideTip(true);
+    });
+    applyFocus();
+  }
+
+  function renderMeta() {
+    const d = state.data;
+    $("meta").textContent = `${d.nodes.length} nodes · ${d.links.length} links · ${fmtTime(d.generated_at)}`;
+  }
+
+  function renderWarnings() {
+    const b = $("warnings-badge");
+    if (!state.data.warnings || !state.data.warnings.length) {
+      b.hidden = true;
+      return;
+    }
+    b.hidden = false;
+    b.textContent = `! ${state.data.warnings.length}`;
+    b.title = state.data.warnings.join("\n");
+  }
+
+  function buildTags() {
+    const box = $("tags");
+    box.textContent = "";
+    const tags = [...new Set(state.data.nodes.flatMap((n) => n.tags || []))].sort();
+    for (const tag of tags) {
+      const b = el("button", "chip", tag);
+      b.type = "button";
+      b.setAttribute("aria-pressed", "false");
+      b.addEventListener("click", () => {
+        if (state.tags.has(tag)) state.tags.delete(tag);
+        else state.tags.add(tag);
+        b.setAttribute("aria-pressed", String(state.tags.has(tag)));
+        applyFilter();
+      });
+      box.append(b);
+    }
+  }
+
+  function bindControls() {
+    $("search").addEventListener("input", (e) => {
+      state.query = e.target.value.trim().toLowerCase();
+      applyFilter();
+    });
+    $("costs").addEventListener("change", (e) => {
+      state.showCosts = e.target.checked;
+      render();
+    });
+    $("discovered").addEventListener("change", (e) => {
+      state.showDiscovered = e.target.checked;
+      applyFilter();
+    });
+    $("changes-toggle").addEventListener("change", (e) => {
+      state.showChanges = e.target.checked;
+      applyChanges();
+    });
+    const badge = $("warnings-badge");
+    badge.addEventListener("click", () => {
+      for (const w of state.data.warnings) console.warn(w);
+    });
+  }
+
+  function render() {
+    root = svg("svg");
+    root.setAttribute("id", "map");
+    root.setAttribute("role", "img");
+    root.setAttribute("aria-label", "Router topology map");
+    const oldRoot = $("map");
+    wrap.replaceChild(root, oldRoot);
+    viewport = svg("g", { class: "viewport" });
+    root.append(viewport);
+
+    document.documentElement.style.setProperty("--veil-light", String(state.data.veil_light));
+    document.documentElement.style.setProperty("--veil-dark", String(state.data.veil_dark));
+
+    drawBackground();
+    const ghosts = svg("g", { class: "ghosts" });
+    const linkLayer = svg("g", { class: "links" });
+    const labelLayer = svg("g", { class: "link-labels" });
+    const nodeLayer = svg("g", { class: "nodes" });
+    viewport.append(ghosts, linkLayer, labelLayer, nodeLayer);
+    nodes = new Map(state.data.nodes.map((n) => [n.id, n]));
+    links = new Map();
+    for (const l of state.data.links) links.set(linkKey(l), l);
+
+    const pairCount = new Map();
+    for (const l of state.data.links) {
+      const k = l.a < l.b ? `${l.a}|${l.b}` : `${l.b}|${l.a}`;
+      pairCount.set(k, (pairCount.get(k) || 0) + 1);
+    }
+    const pairIdx = new Map();
+
+    for (const l of state.data.links) {
+      const a = nodes.get(l.a), b = nodes.get(l.b);
+      if (!a || !b || !a.position || !b.position) continue;
+      const pk = l.a < l.b ? `${l.a}|${l.b}` : `${l.b}|${l.a}`;
+      const idx = pairIdx.get(pk) || 0;
+      pairIdx.set(pk, idx + 1);
+      const off = (idx - (pairCount.get(pk) - 1) / 2) * 8;
+      const [x1, y1, x2, y2] = endpoints(a.position, b.position, W, H, off);
+      const cost = linkCost(l);
+      const width = costWidth(cost);
+      const line = svg("line", {
+        x1, y1, x2, y2,
+        class: `link ${linkStateClass(l)} ${costClass(cost)}`,
+        "stroke-width": width,
+        "data-key": linkKey(l),
+      });
+      line.addEventListener("pointerenter", (e) => showTip("link", l, e));
+      line.addEventListener("pointermove", moveTip);
+      line.addEventListener("pointerleave", () => hideTip());
+      line.addEventListener("pointerdown", (e) => e.stopPropagation());
+      line.addEventListener("click", (e) => {
+        e.stopPropagation();
+        showTip("link", l, e, true);
+      });
+      linkLayer.append(line);
+
+      if (state.showCosts) {
+        const t = svg("text", {
+          x: (x1 + x2) / 2 + off * 2,
+          y: (y1 + y2) / 2,
+          class: "cost-label",
+          "text-anchor": "middle",
+        });
+        t.textContent = costText(l);
+        labelLayer.append(t);
+      }
+    }
+
+    for (const n of state.data.nodes) {
+      if (!n.position) continue;
+      const g = svg("g", {
+        class: `node kind-${n.kind} status-${n.status.state}`,
+        transform: `translate(${W / 2 + n.position[0]} ${H / 2 + n.position[1]})`,
+        tabindex: "0",
+        role: "button",
+        "aria-label": `${n.name}, ${statusLabel(n.status)}`,
+        "data-id": n.id,
+      });
+      const size = n.icon_size || 32;
+      g.append(svg("circle", { r: size / 2 + 6, class: "ring" }));
+      if (n.icon) {
+        g.append(svg("image", {
+          href: n.icon,
+          x: -size / 2,
+          y: -size / 2,
+          width: size,
+          height: size,
+          preserveAspectRatio: "xMidYMid meet",
+        }));
+      }
+      const label = svg("text", { y: size / 2 + 16, class: "node-label", "text-anchor": "middle" });
+      label.textContent = n.name;
+      label.dataset.auto = String(n.kind === "discovered");
+      label.dataset.priority = n.kind === "router" ? "0" : n.kind === "device" ? "1" : "2";
+      g.append(label);
+      g.addEventListener("pointerenter", (e) => showTip("node", n, e));
+      g.addEventListener("pointermove", moveTip);
+      g.addEventListener("pointerleave", () => hideTip());
+      g.addEventListener("pointerdown", (e) => e.stopPropagation());
+      g.addEventListener("click", (e) => {
+        e.stopPropagation();
+        showTip("node", n, e, true);
+      });
+      g.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          const r = g.getBoundingClientRect();
+          showTip("node", n, { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }, true);
+        }
+      });
+      nodeLayer.append(g);
+    }
+
+    drawGhosts(ghosts);
+    applyChanges();
+    applyFilter();
+    layoutLabels();
+    renderLegend();
+    bindPanZoom();
+    applyView();
+  }
+
+  function renderLegend() {
+    const box = $("legend");
+    box.textContent = "";
+    const breaks = state.data.link_cost_breaks || [];
+    for (let i = 0; i < breaks.length; i++) {
+      const row = el("div", "row");
+      const line = el("i");
+      line.style.background = `var(--cost-${Math.min(i, 4)})`;
+      line.style.height = `${2 + i}px`;
+      row.append(line, document.createTextNode(`cost ≤ ${breaks[i]}`));
+      box.append(row);
+    }
+    for (const [label, cls] of [
+      ["up", "dot ok"],
+      ["unreachable", "dot static"],
+      ["static device", "dot device"],
+      ["discovered", "dot discovered"],
+    ]) {
+      const row = el("div", "row");
+      row.append(el("b", cls), document.createTextNode(label));
+      box.append(row);
+    }
+  }
+
+  function drawBackground() {
+    if (state.data.background_light) {
+      viewport.append(svg("image", {
+        href: state.data.background_light,
+        width: W,
+        height: H,
+        class: "bg bg-light",
+      }));
+    }
+    if (state.data.background_dark) {
+      viewport.append(svg("image", {
+        href: state.data.background_dark,
+        width: W,
+        height: H,
+        class: "bg bg-dark",
+      }));
+    }
+    viewport.append(svg("rect", { width: W, height: H, class: "veil" }));
+    if (!state.data.background_light && !state.data.background_dark) {
+      const defs = svg("defs");
+      const p = svg("pattern", { id: "grid", width: "60", height: "60", patternUnits: "userSpaceOnUse" });
+      p.append(svg("path", { d: "M 60 0 L 0 0 0 60", class: "grid-line" }));
+      defs.append(p);
+      viewport.insertBefore(defs, viewport.firstChild);
+      viewport.insertBefore(svg("rect", { width: W, height: H, fill: "url(#grid)", class: "grid" }), viewport.children[1]);
+    }
+  }
+
+  function endpoints(p1, p2, w, h, off) {
+    const x1 = w / 2 + p1[0], y1 = h / 2 + p1[1];
+    const x2 = w / 2 + p2[0], y2 = h / 2 + p2[1];
+    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+    const ox = (-dy / len) * off, oy = (dx / len) * off;
+    return [x1 + ox, y1 + oy, x2 + ox, y2 + oy];
+  }
+
+  function linkKey(l) {
+    return `${l.a}|${l.b}|${l.area}|${l.instance}|${l.version}`;
+  }
+
+  function linkStateClass(l) {
+    const full = l.directions.length > 0 && l.directions.every((d) => d.state === "Full");
+    return full && l.directions.length === 2 ? "full" : "partial";
+  }
+
+  function linkCost(l) {
+    const vals = l.directions.map((d) => d.cost).filter((c) => c !== null && c !== undefined);
+    return vals.length ? Math.min(...vals) : null;
+  }
+
+  function costWidth(cost) {
+    const breaks = state.data.link_cost_breaks || [];
+    if (cost === null) return 2;
+    let i = breaks.findIndex((b) => cost <= b);
+    if (i < 0) i = breaks.length;
+    return 1.2 + i * 0.9;
+  }
+
+  function costClass(cost) {
+    const breaks = state.data.link_cost_breaks || [];
+    if (cost === null) return "cost-none";
+    let i = breaks.findIndex((b) => cost <= b);
+    if (i < 0) i = breaks.length - 1;
+    return `cost-${i}`;
+  }
+
+  function costText(l) {
+    const ca = l.directions.find((d) => d.from === l.a)?.cost;
+    const cb = l.directions.find((d) => d.from === l.b)?.cost;
+    if (ca !== null && ca !== undefined && cb !== null && cb !== undefined) {
+      return ca === cb ? String(ca) : `${ca}/${cb}`;
+    }
+    const one = ca ?? cb;
+    return one === null || one === undefined ? "–" : String(one);
+  }
+
+  function drawGhosts(layer) {
+    const run = state.latest;
+    if (!run) return;
+    for (const c of run.changes || []) {
+      if (c.type === "node_removed" && c.context?.position) {
+        const [x, y] = c.context.position;
+        const g = svg("g", {
+          class: "ghost",
+          transform: `translate(${W / 2 + x} ${H / 2 + y})`,
+        });
+        g.append(svg("circle", { r: 22, class: "ghost-ring" }));
+        const t = svg("text", { y: 40, class: "ghost-label", "text-anchor": "middle" });
+        t.textContent = c.context.name || c.name || c.node;
+        g.append(t);
+        layer.append(g);
+      }
+      if (c.type === "link_removed" && c.context?.a_position && c.context?.b_position) {
+        const [x1, y1, x2, y2] = endpoints(c.context.a_position, c.context.b_position, W, H, 0);
+        layer.append(svg("line", { x1, y1, x2, y2, class: "ghost-link" }));
+      }
+    }
+  }
+
+  function applyChanges() {
+    const run = state.latest;
+    root.querySelectorAll(".node.changed, .link.changed, .changed-pulse").forEach((e) => {
+      e.classList.remove("changed", "changed-pulse");
+    });
+    const ghosts = root.querySelector(".ghosts");
+    if (ghosts) ghosts.style.display = state.showChanges ? "" : "none";
+    if (!run || !state.showChanges) return;
+    const changedNodes = new Set();
+    const changedLinks = new Set();
+    for (const c of run.changes || []) {
+      if (c.node) changedNodes.add(c.node);
+      if (c.a && c.b) {
+        changedLinks.add(`${c.a}|${c.b}|${c.area || ""}|${c.instance || ""}|${c.version ?? ""}`);
+      }
+    }
+    root.querySelectorAll(".node").forEach((g) => {
+      if (changedNodes.has(g.dataset.id)) {
+        g.classList.add("changed", "changed-pulse");
+        setTimeout(() => g.classList.remove("changed-pulse"), 4000);
+      }
+    });
+    for (const key of changedLinks) {
+      const line = root.querySelector(`.link[data-key="${cssEscape(key)}"]`);
+      if (line) {
+        line.classList.add("changed", "changed-pulse");
+        setTimeout(() => line.classList.remove("changed-pulse"), 4000);
+      }
+    }
+  }
+
+  function cssEscape(s) {
+    return s.replace(/["\\]/g, "\\$&");
+  }
+
+  function nodeMatches(n) {
+    if (n.kind === "discovered" && !state.showDiscovered) return false;
+    if (state.tags.size) {
+      const tags = new Set(n.tags || []);
+      for (const t of state.tags) if (!tags.has(t)) return false;
+    }
+    if (!state.query) return true;
+    const q = state.query;
+    const hay = [
+      n.name,
+      n.desc,
+      ...(n.tags || []),
+      ...(n.addresses || []),
+      ...(n.ospf?.instances || []).map((i) => i.name),
+      ...(n.ospf?.areas || []).map((a) => `${a.name} ${a.area_id}`),
+      n.transport?.host,
+    ].filter(Boolean).join(" ").toLowerCase();
+    return hay.includes(q);
+  }
+
+  function applyFilter() {
+    if (!root) return;
+    const visible = new Set();
+    for (const n of state.data.nodes) {
+      const g = root.querySelector(`.node[data-id="${cssEscape(n.id)}"]`);
+      const ok = nodeMatches(n);
+      if (ok) visible.add(n.id);
+      if (g) g.classList.toggle("dim", !ok);
+    }
+    for (const l of state.data.links) {
+      const line = root.querySelector(`.link[data-key="${cssEscape(linkKey(l))}"]`);
+      if (line) line.classList.toggle("dim", !(visible.has(l.a) && visible.has(l.b)));
+    }
+  }
+
+  function layoutLabels() {
+    if (!root) return;
+    const labels = [...root.querySelectorAll(".node-label")];
+    labels.sort((a, b) => Number(a.dataset.priority) - Number(b.dataset.priority));
+    const placed = [];
+    const showAuto = view.k >= 1.2;
+    for (const t of labels) {
+      const isAuto = t.dataset.auto === "true";
+      if (isAuto && !showAuto) {
+        t.style.display = "none";
+        continue;
+      }
+      const x = Number(t.parentNode.getAttribute("transform").match(/translate\(([-\d.]+)/)?.[1] || 0);
+      const y = Number(t.parentNode.getAttribute("transform").match(/translate\([-\d.]+ ([-\d.]+)/)?.[1] || 0);
+      const w = t.textContent.length * 6.5;
+      const rect = { x: x - w / 2, y: y + 8, w, h: 14 };
+      const hit = placed.some((p) => !(rect.x + rect.w < p.x || p.x + p.w < rect.x || rect.y + rect.h < p.y || p.y + p.h < rect.y));
+      t.style.display = hit ? "none" : "";
+      if (!hit) placed.push(rect);
+    }
+  }
+
+  function bindPanZoom() {
+    root.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      userZoom = true;
+      const r = root.getBoundingClientRect();
+      const px = e.clientX - r.left, py = e.clientY - r.top;
+      const wx = (px - view.x) / view.k, wy = (py - view.y) / view.k;
+      const k = Math.min(8, Math.max(0.05, view.k * Math.exp(-e.deltaY * 0.0015)));
+      view.x = px - wx * k;
+      view.y = py - wy * k;
+      view.k = k;
+      applyView();
+    }, { passive: false });
+
+    let drag = null;
+    root.addEventListener("pointerdown", (e) => {
+      drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+      root.setPointerCapture(e.pointerId);
+    });
+    root.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      view.x = drag.vx + (e.clientX - drag.x);
+      view.y = drag.vy + (e.clientY - drag.y);
+      applyView();
+    });
+    const stop = (e) => {
+      if (drag && (Math.abs(e.clientX - drag.x) > 3 || Math.abs(e.clientY - drag.y) > 3)) userZoom = true;
+      drag = null;
+    };
+    root.addEventListener("pointerup", stop);
+    root.addEventListener("pointercancel", stop);
+    root.addEventListener("dblclick", () => {
+      userZoom = false;
+      fit();
+    });
+  }
+
+  function fit() {
+    if (!root) return;
+    const vw = wrap.clientWidth || 800, vh = wrap.clientHeight || 600;
+    view.k = Math.max(0.05, vw / W);
+    view.x = (vw - W * view.k) / 2;
+    view.y = (vh - H * view.k) / 2;
+    applyView();
+  }
+
+  function applyView() {
+    viewport.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
+    layoutLabels();
+  }
+
+  function showTip(kind, obj, event, pin = false) {
+    if (pin) tipPinned = true;
+    const wasHidden = tipEl.hidden;
+    tipEl.textContent = "";
+    const head = el("div", "tip-head");
+    const h = el("strong", "", kind === "node" ? obj.name : `${nodes.get(obj.a)?.name || obj.a} ↔ ${nodes.get(obj.b)?.name || obj.b}`);
+    head.append(h);
+    if (pin) {
+      const x = el("button", "tip-close", "×");
+      x.type = "button";
+      x.addEventListener("click", () => hideTip(true));
+      head.append(x);
+    }
+    tipEl.append(head);
+
+    if (kind === "node") {
+      if (obj.desc) tipEl.append(el("div", "tip-desc", obj.desc));
+      if (obj.status.state === "unreachable" && obj.status.error) tipEl.append(row("Error", obj.status.error));
+      if (obj.transport) tipEl.append(row("Address", `${obj.transport.host}:${obj.transport.port} (${obj.transport.protocol})`));
+      if (obj.addresses?.length) tipEl.append(row("Addresses", obj.addresses.join(", ")));
+      if (obj.tags?.length) tipEl.append(row("Tags", obj.tags.join(", ")));
+      if (obj.router_id) tipEl.append(row("Router-id", obj.router_id));
+      if (obj.sys) {
+        const s = [obj.sys.model, obj.sys.version, obj.sys.uptime].filter(Boolean).join(" · ");
+        if (s) tipEl.append(row("System", s));
+      }
+      if (obj.ospf?.instances?.length) {
+        tipEl.append(row("Instances", obj.ospf.instances.map((i) => `${i.name} (v${i.version})`).join(", ")));
+      }
+      if (obj.ospf?.areas?.length) {
+        tipEl.append(row("Areas", obj.ospf.areas.map((a) => `${a.name} ${a.area_id}`).join(", ")));
+      }
+      if (obj.ospf?.neighbors?.length) {
+        tipEl.append(row("Neighbors", obj.ospf.neighbors.map((n) => `${n.state} ${n.router_id}`).join(", ")));
+      }
+      if (obj.ospf?.local_networks?.length) tipEl.append(row("Local nets", obj.ospf.local_networks.join(", ")));
+      if (obj.ospf?.external_networks?.length) tipEl.append(row("External", `${obj.ospf.external_networks.slice(0, 8).join(", ")}${obj.ospf.external_networks.length > 8 ? " …" : ""}`));
+    } else {
+      tipEl.append(row("Area", `${obj.area} (${obj.area_id})`));
+      tipEl.append(row("Instance", `${obj.instance} (OSPFv${obj.version})`));
+      for (const d of obj.directions) {
+        const from = nodes.get(d.from)?.name || d.from;
+        const bits = [`cost ${d.cost ?? "?"}`, d.iface, d.state, d.adjacency ? `for ${d.adjacency}` : null].filter(Boolean).join(" · ");
+        tipEl.append(row(from, bits));
+      }
+      if (obj.directions.length === 1) tipEl.append(el("div", "tip-note", "one-way observation"));
+    }
+
+    tipEl.hidden = false;
+    if (wasHidden || pin) moveTip(event);
+  }
+
+  function row(label, value) {
+    const d = el("div", "tip-row");
+    d.append(el("span", "tip-label", label));
+    d.append(el("span", "tip-value", String(value)));
+    return d;
+  }
+
+  function moveTip(event) {
+    if (tipEl.hidden) return;
+    let x = event.clientX + 14, y = event.clientY + 14;
+    const tw = tipEl.offsetWidth, th = tipEl.offsetHeight;
+    if (x + tw > window.innerWidth - 8) x = event.clientX - tw - 14;
+    if (y + th > window.innerHeight - 8) y = event.clientY - th - 14;
+    tipEl.style.left = `${Math.max(8, x)}px`;
+    tipEl.style.top = `${Math.max(8, y)}px`;
+  }
+
+  function hideTip(force = false) {
+    if (tipPinned && !force) return;
+    tipEl.hidden = true;
+    tipPinned = false;
+  }
+
+  function applyFocus() {
+    const h = location.hash;
+    if (!h.startsWith("#focus=")) return;
+    const rest = decodeURIComponent(h.slice(7));
+    let pos = null;
+    if (rest.startsWith("node:")) {
+      pos = nodes.get(rest.slice(5))?.position;
+    } else if (rest.startsWith("link:")) {
+      const [a, b] = rest.slice(5).split("|");
+      const pa = nodes.get(a)?.position, pb = nodes.get(b)?.position;
+      if (pa && pb) pos = [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2];
+    }
+    if (!pos) return;
+    userZoom = true;
+    view.k = Math.max(1.4, view.k);
+    view.x = wrap.clientWidth / 2 - (W / 2 + pos[0]) * view.k;
+    view.y = wrap.clientHeight / 2 - (H / 2 + pos[1]) * view.k;
+    applyView();
+  }
+
+  function showError(e) {
+    const box = $("empty");
+    box.hidden = false;
+    box.textContent = `Failed to load data.json: ${e.message}`;
+  }
+})();

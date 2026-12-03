@@ -1,0 +1,20 @@
+[Unit]
+Description=router-map OSPF map generator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/router-map --config /etc/router-map/config.toml --output /var/www/router-map --changes-output /var/www/router-map --watch 300
+Restart=always
+RestartSec=5
+User=router-map
+Group=router-map
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/www/router-map
+
+[Install]
+WantedBy=multi-user.target

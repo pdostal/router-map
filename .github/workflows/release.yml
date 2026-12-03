@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tag matches Cargo.toml
+        run: |
+          version=$(grep '^version' Cargo.toml | head -1 | cut -d'"' -f2)
+          test "${GITHUB_REF_NAME#v}" = "$version"
+
+  binaries:
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@cross
+      - run: cross build --release --locked --target ${{ matrix.target }}
+      - name: Package
+        run: |
+          arch=${{ matrix.target }}
+          tar -C target/$arch/release -czf router-map-$arch-linux-musl.tar.gz router-map
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: router-map-*-linux-musl.tar.gz
+
+  image:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compute tags
+        id: vars
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          {
+            echo "tags<<EOF"
+            echo "latest"
+            echo "$GITHUB_REF_NAME"
+            echo "$v"
+            echo "${v%.*}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - name: Register QEMU
+        run: sudo apt-get update && sudo apt-get install -y qemu-user-static
+      - name: Build multi-arch image
+        id: build
+        uses: redhat-actions/buildah-build@v3
+        with:
+          image: ${{ github.repository }}
+          tags: ${{ steps.vars.outputs.tags }}
+          containerfiles: ./Dockerfile
+          context: .
+          platforms: linux/amd64, linux/arm64
+          extra-args: --pull
+      - name: Push image
+        uses: redhat-actions/push-to-registry@v2
+        with:
+          image: ${{ steps.build.outputs.image }}
+          tags: ${{ steps.build.outputs.tags }}
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+  release:
+    needs: [binaries, image]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Checksums
+        working-directory: artifacts
+        run: sha256sum *.tar.gz > SHA256SUMS
+      - uses: anchore/sbom-action@v0
+        with:
+          image: ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+          format: spdx-json
+          output-file: router-map.spdx.json
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/*.tar.gz
+            artifacts/SHA256SUMS
+            router-map.spdx.json

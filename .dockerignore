@@ -1,0 +1,7 @@
+target
+.git
+.github
+config.toml
+out
+*.png
+.playwright-mcp

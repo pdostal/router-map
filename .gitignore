@@ -3,3 +3,5 @@
 /config.toml
 *.log
 .DS_Store
+.playwright-mcp/
+/router-map-*.png

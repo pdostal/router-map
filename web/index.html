@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Router map</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="assets/style.css" />
+  </head>
+  <body data-page="map">
+    <header class="topbar">
+      <nav class="nav">
+        <a class="active" href="index.html">Map</a>
+        <a id="changes-link" href="changes.html" hidden>Changes</a>
+      </nav>
+      <h1 id="title">Router map</h1>
+      <div id="meta" class="meta"></div>
+      <div class="controls">
+        <input id="search" type="search" placeholder="Search name, tag, address, area" autocomplete="off" />
+        <div id="tags" class="tags" aria-label="Tag filters"></div>
+        <label class="toggle"><input id="costs" type="checkbox" /> Costs</label>
+        <label class="toggle"><input id="discovered" type="checkbox" checked /> Discovered</label>
+        <label class="toggle" id="changes-toggle-wrap"><input id="changes-toggle" type="checkbox" checked /> Changes</label>
+        <span id="warnings-badge" class="badge warn" hidden></span>
+      </div>
+    </header>
+    <main id="map-wrap">
+      <svg id="map" role="img" aria-label="Router topology map"></svg>
+      <div id="legend" class="legend"></div>
+      <div id="empty" class="empty" hidden>No data</div>
+    </main>
+    <div id="tooltip" class="tooltip" role="dialog" hidden></div>
+    <script src="assets/common.js"></script>
+    <script src="assets/map.js"></script>
+  </body>
+</html>
