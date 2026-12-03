@@ -80,9 +80,10 @@
 
   function rowFor(c, run) {
     const tr = document.createElement("tr");
-    tr.append(cell(fmtTime(run.at)));
-    tr.append(cell(c.type, `type type-${c.type}`));
+    tr.append(cell(fmtTime(run.at), "", "Time"));
+    tr.append(cell(c.type, `type type-${c.type}`, "Type"));
     const obj = document.createElement("td");
+    obj.dataset.label = "Object";
     const label = objectLabel(c);
     if (history.focus_map && (c.node || (c.a && c.b))) {
       const a = el("a", "", label);
@@ -92,14 +93,15 @@
       obj.textContent = label;
     }
     tr.append(obj);
-    tr.append(cell(changeText(c)));
-    tr.append(cell([c.area, c.instance && `OSPFv${c.version ?? "?"} ${c.instance}`].filter(Boolean).join(" · ")));
+    tr.append(cell(changeText(c), "", "Change"));
+    tr.append(cell([c.area, c.instance && `OSPFv${c.version ?? "?"} ${c.instance}`].filter(Boolean).join(" · "), "", "Area / instance"));
     return tr;
   }
 
-  function cell(text, cls) {
+  function cell(text, cls, label) {
     const td = document.createElement("td");
     if (cls) td.className = cls;
+    if (label) td.dataset.label = label;
     td.textContent = text ?? "";
     return td;
   }

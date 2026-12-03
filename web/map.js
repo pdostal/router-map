@@ -18,6 +18,12 @@
   let linkGroups = new Map(), lineByKey = new Map();
   let draggingNode = null;
   let initialPositions = new Map();
+  const mobileQuery = window.matchMedia("(max-width: 760px), (max-height: 500px)");
+  const isMobile = () => mobileQuery.matches;
+  const pointers = new Map();
+  let pinch = null;
+  let suppressTap = false;
+  let lastTap = null;
 
   init();
 
@@ -52,14 +58,55 @@
     buildTags();
     bindControls();
     render();
-    fit();
+    fitView();
     window.addEventListener("resize", () => {
-      if (!userZoom) fit();
+      if (!userZoom) fitView();
+    });
+    mobileQuery.addEventListener("change", () => {
+      if (!userZoom) fitView();
+      else applyView();
     });
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") hideTip(true);
     });
     applyFocus();
+  }
+
+  function closeFilters() {
+    document.body.classList.remove("filters-open");
+    $("filters-toggle").setAttribute("aria-expanded", "false");
+  }
+
+  function fitView() {
+    if (isMobile()) fitNetwork();
+    else fit();
+  }
+
+  function fitNetwork() {
+    if (!root) return;
+    const margin = 150;
+    const local = state.data.nodes.filter(
+      (n) =>
+        n.position &&
+        Math.abs(n.position[0]) < W / 2 - margin &&
+        Math.abs(n.position[1]) < H / 2 - margin,
+    );
+    const pts = (local.length ? local : state.data.nodes)
+      .map((n) => n.position)
+      .filter(Boolean)
+      .map(([x, y]) => [W / 2 + x, H / 2 + y]);
+    if (!pts.length) return fit();
+    const minX = Math.min(...pts.map((p) => p[0]));
+    const maxX = Math.max(...pts.map((p) => p[0]));
+    const minY = Math.min(...pts.map((p) => p[1]));
+    const maxY = Math.max(...pts.map((p) => p[1]));
+    const vw = wrap.clientWidth || 390;
+    const vh = wrap.clientHeight || 600;
+    const pad = 48;
+    view.k = clamp(Math.min((vw - pad * 2) / Math.max(1, maxX - minX), (vh - pad * 2) / Math.max(1, maxY - minY)), 0.05, 3);
+    view.x = vw / 2 - ((minX + maxX) / 2) * view.k;
+    view.y = vh / 2 - ((minY + maxY) / 2) * view.k;
+    applyView();
   }
 
   function movedNodes() {
@@ -161,6 +208,20 @@
       applyChanges();
     });
     $("download-positions").addEventListener("click", downloadPositions);
+    $("filters-toggle").addEventListener("click", () => {
+      const open = document.body.classList.toggle("filters-open");
+      $("filters-toggle").setAttribute("aria-expanded", String(open));
+    });
+    $("filters-close").addEventListener("click", closeFilters);
+    $("filters-backdrop").addEventListener("click", closeFilters);
+    $("fit-country").addEventListener("click", () => {
+      userZoom = true;
+      fit();
+      closeFilters();
+    });
+    $("legend-toggle").addEventListener("click", () => {
+      $("legend").classList.toggle("open");
+    });
     const badge = $("warnings-badge");
     badge.addEventListener("click", () => {
       for (const w of state.data.warnings) console.warn(w);
@@ -250,8 +311,8 @@
         "data-id": n.id,
       });
       const size = n.icon_size || 32;
-      const body = svg("g", { class: "node-body" });
-      body.append(svg("circle", { r: size / 2 + 6, class: "ring" }));
+      const body = svg("g", { class: "node-body", "data-size": String(size) });
+      body.append(svg("circle", { r: size / 2 + 8, class: "ring" }));
       if (n.icon) {
         body.append(svg("image", {
           href: n.icon,
@@ -274,19 +335,65 @@
       g.addEventListener("pointerdown", (e) => {
         e.stopPropagation();
         e.preventDefault();
-        draggingNode = {
+        if (pinch) return;
+        hideTip(true);
+        const press = {
           n,
           g,
           startX: e.clientX,
           startY: e.clientY,
           origX: n.position[0],
           origY: n.position[1],
+          viewX: view.x,
+          viewY: view.y,
+          mode: "press",
+        };
+        if (e.pointerType === "touch") {
+          g.__press = press;
+          g.setPointerCapture(e.pointerId);
+          press.timer = setTimeout(() => {
+            if (g.__press !== press || pointers.size > 1) return;
+            press.mode = "drag";
+            draggingNode = {
+              n,
+              g,
+              startX: press.startX,
+              startY: press.startY,
+              origX: press.origX,
+              origY: press.origY,
+              moved: false,
+            };
+          }, 350);
+          return;
+        }
+        draggingNode = {
+          n,
+          g,
+          startX: press.startX,
+          startY: press.startY,
+          origX: press.origX,
+          origY: press.origY,
           moved: false,
         };
         g.setPointerCapture(e.pointerId);
-        hideTip(true);
       });
       g.addEventListener("pointermove", (e) => {
+        const press = g.__press;
+        if (press) {
+          const dx = e.clientX - press.startX;
+          const dy = e.clientY - press.startY;
+          if (press.mode === "press" && Math.hypot(dx, dy) > 8) {
+            clearTimeout(press.timer);
+            press.mode = "pan";
+          }
+          if (press.mode === "pan") {
+            view.x = press.viewX + dx;
+            view.y = press.viewY + dy;
+            applyView();
+            return;
+          }
+          if (press.mode === "press") return;
+        }
         if (!draggingNode || draggingNode.g !== g) return;
         const dx = e.clientX - draggingNode.startX;
         const dy = e.clientY - draggingNode.startY;
@@ -298,6 +405,15 @@
         refreshGeometry();
       });
       g.addEventListener("pointerup", () => {
+        const press = g.__press;
+        if (press) {
+          clearTimeout(press.timer);
+          g.__press = null;
+          if (press.mode === "pan") g.__dragged = true;
+          if (press.mode === "press") {
+            // Leave the click event to open the tooltip.
+          }
+        }
         if (!draggingNode || draggingNode.g !== g) return;
         const moved = draggingNode.moved;
         draggingNode = null;
@@ -310,10 +426,18 @@
         updateDownloadButton();
       });
       g.addEventListener("pointercancel", () => {
+        if (g.__press) {
+          clearTimeout(g.__press.timer);
+          g.__press = null;
+        }
         draggingNode = null;
       });
       g.addEventListener("click", (e) => {
         e.stopPropagation();
+        if (suppressTap) {
+          suppressTap = false;
+          return;
+        }
         if (g.__dragged) {
           g.__dragged = false;
           return;
@@ -556,6 +680,12 @@
   function layoutLabels() {
     if (!root) return;
     const labels = [...root.querySelectorAll(".node-label")];
+    if (isMobile() && view.k < 0.3) {
+      labels.forEach((t) => {
+        t.style.display = "none";
+      });
+      return;
+    }
     labels.forEach((t) => {
       t.style.display = "";
     });
@@ -577,6 +707,67 @@
   }
 
   function bindPanZoom() {
+    let drag = null;
+    let wasPinch = false;
+
+    root.addEventListener("pointerdown", (e) => {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        wasPinch = true;
+        suppressTap = true;
+        cancelNodePresses();
+        draggingNode = null;
+        drag = null;
+        const [a, b] = [...pointers.values()];
+        const r = root.getBoundingClientRect();
+        const midX = (a.x + b.x) / 2 - r.left;
+        const midY = (a.y + b.y) / 2 - r.top;
+        pinch = {
+          dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+          k: view.k,
+          wx: (midX - view.x) / view.k,
+          wy: (midY - view.y) / view.k,
+        };
+      }
+    }, true);
+
+    root.addEventListener("pointermove", (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (!pinch || pointers.size < 2) return;
+      const [a, b] = [...pointers.values()];
+      const r = root.getBoundingClientRect();
+      const midX = (a.x + b.x) / 2 - r.left;
+      const midY = (a.y + b.y) / 2 - r.top;
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const k = clamp((pinch.k * dist) / pinch.dist, 0.05, 8);
+      view.k = k;
+      view.x = midX - pinch.wx * k;
+      view.y = midY - pinch.wy * k;
+      userZoom = true;
+      applyView();
+      e.preventDefault();
+    }, true);
+
+    root.addEventListener("pointerup", (e) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) pinch = null;
+      if (pointers.size === 0) {
+        if (wasPinch) {
+          suppressTap = true;
+          setTimeout(() => {
+            suppressTap = false;
+          }, 300);
+          wasPinch = false;
+        }
+      }
+    }, true);
+    root.addEventListener("pointercancel", (e) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) pinch = null;
+      if (pointers.size === 0) wasPinch = false;
+    }, true);
+
     root.addEventListener("wheel", (e) => {
       e.preventDefault();
       userZoom = true;
@@ -590,30 +781,80 @@
       applyView();
     }, { passive: false });
 
-    let drag = null;
     root.addEventListener("pointerdown", (e) => {
+      if (pinch) return;
       drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
       root.setPointerCapture(e.pointerId);
     });
     root.addEventListener("pointermove", (e) => {
-      if (!drag) return;
+      if (pinch || !drag) return;
       view.x = drag.vx + (e.clientX - drag.x);
       view.y = drag.vy + (e.clientY - drag.y);
       applyView();
     });
     const stop = (e) => {
+      if (pinch) {
+        drag = null;
+        return;
+      }
       if (drag && (Math.abs(e.clientX - drag.x) > 3 || Math.abs(e.clientY - drag.y) > 3)) userZoom = true;
       drag = null;
     };
     root.addEventListener("pointerup", stop);
     root.addEventListener("pointercancel", stop);
-    root.addEventListener("dblclick", () => {
+    root.addEventListener("dblclick", (e) => {
+      if (isMobile()) {
+        const r = root.getBoundingClientRect();
+        zoomAtPoint(e.clientX - r.left, e.clientY - r.top, 1.8);
+        return;
+      }
       userZoom = false;
       fit();
     });
     root.addEventListener("click", (e) => {
-      if (!e.target.closest(".node, .link")) hideTip(true);
+      if (suppressTap) {
+        suppressTap = false;
+        return;
+      }
+      if (!e.target.closest(".node, .link")) {
+        if (isMobile()) {
+          const now = Date.now();
+          const dist = lastTap
+            ? Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y)
+            : Infinity;
+          if (lastTap && now - lastTap.t < 300 && dist < 30) {
+            const r = root.getBoundingClientRect();
+            zoomAtPoint(e.clientX - r.left, e.clientY - r.top, 1.8);
+            lastTap = null;
+            return;
+          }
+          lastTap = { t: now, x: e.clientX, y: e.clientY };
+        }
+        hideTip(true);
+      }
+      closeFilters();
     });
+  }
+
+  function cancelNodePresses() {
+    root.querySelectorAll(".node").forEach((g) => {
+      if (g.__press) {
+        clearTimeout(g.__press.timer);
+        g.__press = null;
+        g.__dragged = true;
+      }
+    });
+  }
+
+  function zoomAtPoint(px, py, factor) {
+    userZoom = true;
+    const wx = (px - view.x) / view.k;
+    const wy = (py - view.y) / view.k;
+    const k = clamp(view.k * factor, 0.05, 8);
+    view.x = px - wx * k;
+    view.y = py - wy * k;
+    view.k = k;
+    applyView();
   }
 
   function fit() {
@@ -628,8 +869,13 @@
   function applyView() {
     viewport.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
     const inv = 1 / view.k;
+    const target = isMobile() ? 26 : 32;
     root.querySelectorAll(".node-body").forEach((g) => {
-      g.setAttribute("transform", `scale(${inv})`);
+      const size = Number(g.dataset.size) || 32;
+      const scale = target / (size * view.k);
+      g.setAttribute("transform", `scale(${scale})`);
+      const label = g.querySelector(".node-label");
+      if (label) label.setAttribute("font-size", (12 * size / target).toFixed(2));
     });
     root.querySelectorAll(".cost-label").forEach((t) => {
       t.setAttribute("font-size", (12 * inv).toFixed(2));
@@ -640,8 +886,10 @@
 
   function showTip(kind, obj, event, pin = false) {
     if (draggingNode) return;
+    if (!pin && event?.pointerType === "touch") return;
     if (!pin && tipPinned) return;
     if (pin) tipPinned = true;
+    tipEl.classList.toggle("sheet", Boolean(pin && isMobile()));
     tipEl.textContent = "";
     const head = el("div", "tip-head");
     const h = el("strong", "", kind === "node" ? obj.name : `${nodes.get(obj.a)?.name || obj.a} ↔ ${nodes.get(obj.b)?.name || obj.b}`);
@@ -660,7 +908,7 @@
       if (obj.transport) tipEl.append(row("Address", `${obj.transport.host}:${obj.transport.port} (${obj.transport.protocol})`));
       if (obj.addresses?.length) tipEl.append(row("Addresses", obj.addresses.join(", ")));
       if (obj.tags?.length) tipEl.append(row("Tags", obj.tags.join(", ")));
-      if (obj.router_id) tipEl.append(row("Router-id", obj.router_id));
+      if (obj.router_id) tipEl.append(row("Router ID", obj.router_id));
       if (obj.sys) {
         const s = [obj.sys.model, obj.sys.version, obj.sys.uptime].filter(Boolean).join(" · ");
         if (s) tipEl.append(row("System", s));
@@ -674,8 +922,8 @@
       if (obj.ospf?.neighbors?.length) {
         tipEl.append(row("Neighbors", obj.ospf.neighbors.map((n) => `${n.state} ${n.router_id}`).join(", ")));
       }
-      if (obj.ospf?.local_networks?.length) tipEl.append(row("Local nets", obj.ospf.local_networks.join(", ")));
-      if (obj.ospf?.external_networks?.length) tipEl.append(row("External", `${obj.ospf.external_networks.slice(0, 8).join(", ")}${obj.ospf.external_networks.length > 8 ? " …" : ""}`));
+      if (obj.ospf?.local_networks?.length) tipEl.append(row("Local networks", obj.ospf.local_networks.join(", ")));
+      if (obj.ospf?.external_networks?.length) tipEl.append(row("External networks", `${obj.ospf.external_networks.slice(0, 8).join(", ")}${obj.ospf.external_networks.length > 8 ? " …" : ""}`));
     } else if (kind === "linkgroup") {
       for (const l of obj.links) {
         tipEl.append(row(`OSPFv${l.version}`, `${l.instance} · ${l.area} (${l.area_id})`));
@@ -711,6 +959,11 @@
   }
 
   function placeTip(event) {
+    if (tipEl.classList.contains("sheet")) {
+      tipEl.style.left = "";
+      tipEl.style.top = "";
+      return;
+    }
     let x = event.clientX + 14, y = event.clientY + 14;
     const tw = tipEl.offsetWidth, th = tipEl.offsetHeight;
     if (x + tw > window.innerWidth - 8) x = event.clientX - tw - 14;
@@ -722,6 +975,7 @@
   function hideTip(force = false) {
     if (tipPinned && !force) return;
     tipEl.hidden = true;
+    tipEl.classList.remove("sheet");
     tipPinned = false;
   }
 

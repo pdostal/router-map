@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Router map</title>
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="assets/style.css" />
@@ -15,7 +15,8 @@
       </nav>
       <h1 id="title">Router map</h1>
       <div id="meta" class="meta"></div>
-      <div class="controls">
+      <button id="filters-toggle" class="button mobile-only" type="button" aria-expanded="false" aria-controls="controls">Filters</button>
+      <div id="controls" class="controls">
         <input id="search" type="search" placeholder="Search name, tag, address, area" autocomplete="off" />
         <div id="tags" class="tags" aria-label="Tag filters"></div>
         <label class="toggle"><input id="costs" type="checkbox" /> Costs</label>
@@ -23,10 +24,14 @@
         <label class="toggle" id="changes-toggle-wrap"><input id="changes-toggle" type="checkbox" checked /> Changes</label>
         <button id="download-positions" class="button" type="button" disabled>Download positions</button>
         <span id="warnings-badge" class="badge warn" hidden></span>
+        <button id="fit-country" class="button mobile-only" type="button">Fit country</button>
+        <button id="filters-close" class="button mobile-only" type="button">Done</button>
       </div>
     </header>
+    <div id="filters-backdrop" class="backdrop"></div>
     <main id="map-wrap">
       <svg id="map" role="img" aria-label="Router topology map"></svg>
+      <button id="legend-toggle" class="button legend-toggle mobile-only" type="button">Legend</button>
       <div id="legend" class="legend"></div>
       <div id="empty" class="empty" hidden>No data</div>
     </main>
