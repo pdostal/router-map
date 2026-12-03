@@ -50,11 +50,41 @@ jobs:
 
   image:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
-      - uses: redhat-actions/buildah-build@v3
+      - name: Compute image tags
+        id: vars
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/master" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "tags=latest sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+            echo "platforms=linux/amd64, linux/arm64" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "tags=ci" >> "$GITHUB_OUTPUT"
+            echo "platforms=linux/amd64" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Register QEMU
+        if: steps.vars.outputs.publish == 'true'
+        run: sudo apt-get update && sudo apt-get install -y qemu-user-static
+      - name: Build image
+        id: build
+        uses: redhat-actions/buildah-build@v3
         with:
-          image: router-map
-          tags: ci
+          image: ${{ github.repository }}
+          tags: ${{ steps.vars.outputs.tags }}
+          platforms: ${{ steps.vars.outputs.platforms }}
           containerfiles: ./Dockerfile
           context: .
+      - name: Push image
+        if: steps.vars.outputs.publish == 'true'
+        uses: redhat-actions/push-to-registry@v2
+        with:
+          image: ${{ steps.build.outputs.image }}
+          tags: ${{ steps.build.outputs.tags }}
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
