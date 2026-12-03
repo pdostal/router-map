@@ -72,7 +72,7 @@ jobs:
           platforms: linux/amd64, linux/arm64
           extra-args: --pull
       - name: Push image
-        uses: redhat-actions/push-to-registry@v2
+        uses: redhat-actions/push-to-registry@v3
         with:
           image: ${{ steps.build.outputs.image }}
           tags: ${{ steps.build.outputs.tags }}

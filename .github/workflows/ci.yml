@@ -81,7 +81,7 @@ jobs:
           context: .
       - name: Push image
         if: steps.vars.outputs.publish == 'true'
-        uses: redhat-actions/push-to-registry@v2
+        uses: redhat-actions/push-to-registry@v3
         with:
           image: ${{ steps.build.outputs.image }}
           tags: ${{ steps.build.outputs.tags }}
