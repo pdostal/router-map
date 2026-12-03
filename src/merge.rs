@@ -431,6 +431,13 @@ async fn ensure_router_node(
     let id = node_id_for(lookup, router_id);
     if let Some(node) = nodes.get_mut(&id) {
         node.router_id = Some(router_id.to_string());
+        node.kind = "router".into();
+        if node.status.state == "static" {
+            node.status = Status {
+                state: "ok".into(),
+                error: None,
+            };
+        }
         if !node.addresses.iter().any(|a| a == router_id) {
             node.addresses.push(router_id.to_string());
         }
