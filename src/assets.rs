@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use tracing::warn;
@@ -28,6 +28,7 @@ pub fn copy_all(cfg: &Config, graph: &mut Graph, warnings: &mut Vec<String>) -> 
     }
 
     let mut used: HashMap<String, usize> = HashMap::new();
+    let mut cache: HashMap<PathBuf, String> = HashMap::new();
     for node in &mut graph.nodes {
         let fallback = if node.kind == "device" {
             "assets/icons/device.svg"
@@ -42,8 +43,15 @@ pub fn copy_all(cfg: &Config, graph: &mut Graph, warnings: &mut Vec<String>) -> 
             node.icon = fallback.into();
             continue;
         };
+        if let Some(name) = cache.get(path) {
+            node.icon = format!("assets/icons/{name}");
+            continue;
+        }
         match copy_icon(path, &assets.join("icons"), &mut used) {
-            Ok(name) => node.icon = format!("assets/icons/{name}"),
+            Ok(name) => {
+                cache.insert(path.clone(), name.clone());
+                node.icon = format!("assets/icons/{name}");
+            }
             Err(e) => {
                 let msg = format!("icon {}: {e}", path.display());
                 warn!("{msg}");
