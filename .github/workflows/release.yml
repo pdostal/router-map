@@ -60,7 +60,7 @@ jobs:
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
       - name: Register QEMU
-        run: sudo apt-get update && sudo apt-get install -y qemu-user-static
+        run: sudo apt-get update && sudo apt-get install -y qemu-user-binfmt
       - name: Build multi-arch image
         id: build
         uses: redhat-actions/buildah-build@v3
