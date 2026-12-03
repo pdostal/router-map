@@ -90,30 +90,65 @@ redacted because the map needs them. Names remain visible.
 ## Container
 
 ```bash
-podman build -t router-map .
+podman pull ghcr.io/pdostal/router-map:latest
+
 podman run --rm \
-  -v "$PWD/config.toml:/config/config.toml:ro" \
-  -v "$PWD/icons:/config/icons:ro" \
-  -v "$PWD/out:/out" \
-  router-map --output /out --changes-output /out --watch
+  --read-only \
+  --cap-drop=all \
+  --security-opt no-new-privileges \
+  -v "$PWD/config.toml:/config/config.toml:ro,Z" \
+  -v "$PWD/map.svg:/config/map.svg:ro,Z" \
+  -v "$PWD/icons:/config/icons:ro,Z" \
+  -v "$PWD/out:/out:Z" \
+  ghcr.io/pdostal/router-map:latest \
+  --output /out --changes-output /out --watch
 ```
 
 Split output:
 
 ```bash
 podman run --rm \
-  -v "$PWD/config.toml:/config/config.toml:ro" \
-  -v "$PWD/out:/out" -v "$PWD/changes:/changes" \
-  router-map --output /out --changes-output /changes --watch
+  --read-only \
+  --cap-drop=all \
+  --security-opt no-new-privileges \
+  -v "$PWD/config.toml:/config/config.toml:ro,Z" \
+  -v "$PWD/map.svg:/config/map.svg:ro,Z" \
+  -v "$PWD/icons:/config/icons:ro,Z" \
+  -v "$PWD/out:/out:Z" \
+  -v "$PWD/changes:/changes:Z" \
+  ghcr.io/pdostal/router-map:latest \
+  --output /out --changes-output /changes --watch
 ```
 
 `/out` and `/changes` must be writable by UID 65532.
 
+Build locally with `podman build -t router-map .` instead of pulling.
+
 ## Deployment
 
 `compose.yaml` runs the watch loop with `podman-compose up -d` (or
-`podman compose up -d`). `packaging/router-map.service` is a systemd unit for the
-same. Serve the output directory with any web server; send
+`podman compose up -d`). `packaging/router-map.service` is a native systemd unit.
+
+### systemd Quadlet
+
+Rootless example:
+
+```bash
+mkdir -p ~/.config/containers/systemd ~/router-map/config ~/router-map/out
+cp packaging/router-map.container ~/.config/containers/systemd/
+cp config.toml map.svg ~/router-map/config/
+cp -r icons ~/router-map/config/
+systemctl --user daemon-reload
+systemctl --user start router-map.service
+loginctl enable-linger "$USER"
+systemctl --user enable --now podman-auto-update.timer
+```
+
+The container unit is `packaging/router-map.container`; edit the `Volume=` paths
+for rootful use (`/etc/containers/systemd/` and `/srv/router-map`).
+`podman auto-update` is enabled by `AutoUpdate=registry`.
+
+Serve the output directory with any web server; send
 `Cache-Control: no-cache` for `data.json` and `changes.json`.
 
 ## License

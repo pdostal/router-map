@@ -1,0 +1,29 @@
+[Unit]
+Description=router-map OSPF topology map
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=ghcr.io/pdostal/router-map:latest
+ContainerName=router-map
+AutoUpdate=registry
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+
+# Config directory contains config.toml, icons/ and map.svg.
+Volume=%h/router-map/config:/config:ro,Z
+Volume=%h/router-map/out:/out:Z
+# Split changes output:
+# Volume=%h/router-map/changes:/changes:Z
+
+Exec=--config /config/config.toml --output /out --changes-output /out --watch 300
+# Split changes output:
+# Exec=--config /config/config.toml --output /out --changes-output /changes --watch 300
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
