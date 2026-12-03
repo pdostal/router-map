@@ -21,6 +21,7 @@ pub struct LsaTopology {
     pub edges: Vec<LsaEdge>,
     pub router_ids: BTreeSet<String>,
     pub networks: BTreeMap<String, Vec<String>>,
+    pub external_networks: BTreeMap<String, Vec<String>>,
     pub areas: BTreeMap<String, BTreeSet<(String, String)>>,
     pub versions: BTreeMap<String, BTreeSet<(String, u8)>>,
 }
@@ -34,7 +35,20 @@ pub fn parse(rows: &[RowLsa], instances: &[InstanceInfo]) -> LsaTopology {
     let mut raw = Vec::new();
     let mut dr_owner: BTreeMap<(String, String, String), String> = BTreeMap::new();
 
-    for row in rows.iter().filter(|r| r.lsa_type == "router") {
+    for row in rows {
+        if row.lsa_type != "router" {
+            if matches!(
+                row.lsa_type.as_str(),
+                "external" | "summary" | "nssa" | "asbr-summary"
+            ) && let Some(net) = lsa_prefix(row)
+            {
+                out.external_networks
+                    .entry(row.originator.clone())
+                    .or_default()
+                    .push(net);
+            }
+            continue;
+        }
         let version = versions.get(row.instance.as_str()).copied().unwrap_or(0);
         let Some(mut body) = parse_body(&row.body, version) else {
             continue;
@@ -110,6 +124,10 @@ pub fn parse(rows: &[RowLsa], instances: &[InstanceInfo]) -> LsaTopology {
         out.edges.push(edge);
     }
     for v in out.networks.values_mut() {
+        v.sort();
+        v.dedup();
+    }
+    for v in out.external_networks.values_mut() {
         v.sort();
         v.dedup();
     }
@@ -200,7 +218,30 @@ fn stub_network(prefix: Option<&str>, mask: Option<&str>) -> Option<String> {
         return Some(prefix.to_string());
     }
     let bits = u32::from(m).count_ones();
-    Some(format!("{addr}/{bits}"))
+    let net = Ipv4Addr::from(u32::from(addr) & u32::from(m));
+    Some(format!("{net}/{bits}"))
+}
+
+fn lsa_prefix(row: &RowLsa) -> Option<String> {
+    let mut prefix = None;
+    let mut netmask = None;
+    for part in row.body.split_whitespace() {
+        if let Some(v) = part.strip_prefix("prefix=") {
+            prefix = Some(v);
+        } else if let Some(v) = part.strip_prefix("netmask=") {
+            netmask = Some(v);
+        }
+    }
+    if let Some(prefix) = prefix {
+        return Some(prefix.to_string());
+    }
+    if row.id.is_empty() || row.id == "0.0.0.0" || row.id == "::" {
+        return None;
+    }
+    match netmask {
+        Some(mask) => stub_network(Some(&row.id), Some(mask)),
+        None => Some(row.id.clone()),
+    }
 }
 
 #[cfg(test)]
@@ -241,6 +282,55 @@ mod tests {
         assert_eq!(topo.edges[0].to, "192.0.2.2");
         assert_eq!(topo.edges[0].metric, 10);
         assert_eq!(topo.networks["192.0.2.1"], vec!["10.0.0.0/30"]);
+    }
+
+    #[test]
+    fn parses_v2_external_with_mask() {
+        let rows = vec![RowLsa {
+            instance: "ngn-v2".into(),
+            originator: "192.168.219.1".into(),
+            lsa_type: "external".into(),
+            id: "192.168.219.0".into(),
+            body: "options=E netmask=255.255.255.0 forwarding-address=0.0.0.0 metric=1 type-1"
+                .into(),
+            ..Default::default()
+        }];
+        let topo = parse(&rows, &[inst("ngn-v2", 2)]);
+        assert_eq!(
+            topo.external_networks["192.168.219.1"],
+            vec!["192.168.219.0/24"]
+        );
+    }
+
+    #[test]
+    fn normalizes_v2_external_network_address() {
+        let rows = vec![RowLsa {
+            instance: "ngn-v2".into(),
+            originator: "192.0.2.1".into(),
+            lsa_type: "external".into(),
+            id: "172.25.27.41".into(),
+            body: "options=E netmask=255.255.255.254 metric=1 type-1".into(),
+            ..Default::default()
+        }];
+        let topo = parse(&rows, &[inst("ngn-v2", 2)]);
+        assert_eq!(topo.external_networks["192.0.2.1"], vec!["172.25.27.40/31"]);
+    }
+
+    #[test]
+    fn parses_v3_external_prefix() {
+        let rows = vec![RowLsa {
+            instance: "ngn-v3".into(),
+            originator: "192.0.2.1".into(),
+            lsa_type: "external".into(),
+            id: "0.0.0.0".into(),
+            body: "prefix=2a04:7bc1:1001:cafe::/64 metric=1 type-1 tag=0".into(),
+            ..Default::default()
+        }];
+        let topo = parse(&rows, &[inst("ngn-v3", 3)]);
+        assert_eq!(
+            topo.external_networks["192.0.2.1"],
+            vec!["2a04:7bc1:1001:cafe::/64"]
+        );
     }
 
     #[test]

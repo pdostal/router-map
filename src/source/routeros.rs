@@ -23,7 +23,6 @@ pub struct PolledRouter {
     pub ip_addresses: Vec<RowIpAddress>,
     pub ipv6_addresses: Vec<RowIpAddress>,
     pub lsa_rows: Vec<RowLsa>,
-    pub external_networks: Vec<String>,
     pub lsa_counts: BTreeMap<String, usize>,
     pub error: Option<String>,
     pub warnings: Vec<String>,
@@ -284,19 +283,8 @@ async fn poll_inner(cfg: &Config, router: &RouterConfig, out: &mut PolledRouter)
             continue;
         }
         *out.lsa_counts.entry(lsa.lsa_type.clone()).or_insert(0) += 1;
-        if matches!(
-            lsa.lsa_type.as_str(),
-            "external" | "summary" | "nssa" | "asbr-summary"
-        ) && !lsa.id.is_empty()
-            && lsa.id != "0.0.0.0"
-            && lsa.id != "::"
-        {
-            out.external_networks.push(lsa.id.clone());
-        }
         out.lsa_rows.push(lsa);
     }
-    out.external_networks.sort();
-    out.external_networks.dedup();
     Ok(())
 }
 

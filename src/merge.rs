@@ -42,7 +42,7 @@ pub async fn build(
                 areas: router.areas.clone(),
                 neighbors: router.neighbors.clone(),
                 local_networks: local_networks(router),
-                external_networks: router.external_networks.clone(),
+                external_networks: Vec::new(),
                 lsa_counts: router.lsa_counts.clone(),
             };
             node.sys = router.sys.clone();
@@ -206,6 +206,12 @@ pub async fn build(
                 node.ospf.local_networks.extend(networks.iter().cloned());
             }
         }
+        for (rid, networks) in &topo.external_networks {
+            let id = node_id_for(&lookup, rid);
+            if let Some(node) = nodes.get_mut(&id) {
+                node.ospf.external_networks.extend(networks.iter().cloned());
+            }
+        }
         for edge in &topo.edges {
             let from = ensure_router_node(&mut nodes, &lookup, &mut resolver, &edge.from).await;
             let to = ensure_router_node(&mut nodes, &lookup, &mut resolver, &edge.to).await;
@@ -273,6 +279,8 @@ pub async fn build(
     for node in nodes.values_mut() {
         node.ospf.local_networks.sort();
         node.ospf.local_networks.dedup();
+        node.ospf.external_networks.sort();
+        node.ospf.external_networks.dedup();
         node.ospf.instances.sort_by(|a, b| a.name.cmp(&b.name));
         node.ospf
             .areas
