@@ -16,6 +16,7 @@
   let tipPinned = false, tipEl;
   let nodes = new Map(), links = new Map();
   let linkGroups = new Map(), lineByKey = new Map();
+  let draggingNode = null;
 
   init();
 
@@ -184,6 +185,7 @@
           "text-anchor": "middle",
         });
         t.textContent = cost === null ? "–" : String(cost);
+        line.__label = t;
         labelLayer.append(t);
       }
     }
@@ -220,9 +222,52 @@
       g.addEventListener("pointerenter", (e) => showTip("node", n, e));
       g.addEventListener("pointermove", moveTip);
       g.addEventListener("pointerleave", () => hideTip());
-      g.addEventListener("pointerdown", (e) => e.stopPropagation());
+      g.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        draggingNode = {
+          n,
+          g,
+          startX: e.clientX,
+          startY: e.clientY,
+          origX: n.position[0],
+          origY: n.position[1],
+          moved: false,
+        };
+        g.setPointerCapture(e.pointerId);
+        hideTip(true);
+      });
+      g.addEventListener("pointermove", (e) => {
+        if (!draggingNode || draggingNode.g !== g) return;
+        const dx = e.clientX - draggingNode.startX;
+        const dy = e.clientY - draggingNode.startY;
+        if (Math.hypot(dx, dy) > 3) draggingNode.moved = true;
+        const x = clamp(draggingNode.origX + dx / view.k, -W / 2 + 35, W / 2 - 35);
+        const y = clamp(draggingNode.origY + dy / view.k, -H / 2 + 35, H / 2 - 35);
+        n.position = [x, y];
+        g.setAttribute("transform", `translate(${W / 2 + x} ${H / 2 + y})`);
+        refreshGeometry();
+      });
+      g.addEventListener("pointerup", () => {
+        if (!draggingNode || draggingNode.g !== g) return;
+        const moved = draggingNode.moved;
+        draggingNode = null;
+        if (moved) {
+          g.__dragged = true;
+          console.info(
+            `[router-map] ${n.name} (${n.id}) position = [${n.position[0].toFixed(1)}, ${n.position[1].toFixed(1)}]`,
+          );
+        }
+      });
+      g.addEventListener("pointercancel", () => {
+        draggingNode = null;
+      });
       g.addEventListener("click", (e) => {
         e.stopPropagation();
+        if (g.__dragged) {
+          g.__dragged = false;
+          return;
+        }
         showTip("node", n, e, true);
       });
       g.addEventListener("keydown", (e) => {
@@ -435,6 +480,29 @@
     }
   }
 
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function refreshGeometry() {
+    for (const group of linkGroups.values()) {
+      const a = nodes.get(group.a), b = nodes.get(group.b);
+      if (!a?.position || !b?.position) continue;
+      const line = lineByKey.get(linkKey(group.links[0]));
+      if (!line) continue;
+      const [x1, y1, x2, y2] = endpoints(a.position, b.position, W, H, 0);
+      line.setAttribute("x1", x1);
+      line.setAttribute("y1", y1);
+      line.setAttribute("x2", x2);
+      line.setAttribute("y2", y2);
+      if (line.__label) {
+        line.__label.setAttribute("x", (x1 + x2) / 2);
+        line.__label.setAttribute("y", (y1 + y2) / 2);
+      }
+    }
+    layoutLabels();
+  }
+
   function layoutLabels() {
     if (!root) return;
     const labels = [...root.querySelectorAll(".node-label")];
@@ -521,6 +589,7 @@
   }
 
   function showTip(kind, obj, event, pin = false) {
+    if (draggingNode) return;
     if (!pin && tipPinned) return;
     if (pin) tipPinned = true;
     tipEl.textContent = "";

@@ -152,7 +152,8 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 }
 .link-labels { pointer-events: none; }
 
-.node { cursor: pointer; }
+.node { cursor: grab; }
+.node:active { cursor: grabbing; }
 .node .ring {
   fill: var(--panel);
   stroke: var(--static);
