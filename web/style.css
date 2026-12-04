@@ -239,11 +239,24 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
   position: fixed;
   width: 26rem;
   height: 800px;
-  max-height: calc(100vh - 16px);
   min-width: 16rem;
   min-height: 8rem;
+  box-sizing: border-box;
   resize: both;
   overflow: auto;
+}
+.tip-pinned::after {
+  content: "";
+  position: sticky;
+  right: 4px;
+  bottom: 4px;
+  float: right;
+  width: 12px;
+  height: 12px;
+  margin: 0 4px 4px 0;
+  background: repeating-linear-gradient(135deg, var(--muted) 0 1px, transparent 1px 3px);
+  opacity: 0.6;
+  pointer-events: none;
 }
 .tip-pinned .tip-head { cursor: move; user-select: none; touch-action: none; }
 .tip-pinned .tip-head strong { pointer-events: none; }
