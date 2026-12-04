@@ -64,7 +64,7 @@ impl Default for Global {
             resolve: true,
             link_cost_breaks: vec![10, 20, 45, 60, 100],
             history_runs: 200,
-            redact: vec![RedactKey::Address, RedactKey::Sysinfo],
+            redact: vec![RedactKey::Address],
         }
     }
 }
@@ -266,10 +266,7 @@ password = "x"
         assert_eq!(cfg.global.history_runs, 200);
         assert_eq!(cfg.global.output, std::env::temp_dir().join("out"));
         assert_eq!(cfg.changes_dir(), cfg.output_dir());
-        assert_eq!(
-            cfg.global.redact,
-            vec![RedactKey::Address, RedactKey::Sysinfo]
-        );
+        assert_eq!(cfg.global.redact, vec![RedactKey::Address]);
         std::fs::remove_file(path).ok();
     }
 

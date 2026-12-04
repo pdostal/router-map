@@ -920,7 +920,16 @@
         tipEl.append(row("Areas", obj.ospf.areas.map((a) => `${a.name} ${a.area_id}`).join(", ")));
       }
       if (obj.ospf?.neighbors?.length) {
-        tipEl.append(row("Neighbors", obj.ospf.neighbors.map((n) => `${n.state} ${n.router_id}`).join(", ")));
+        const block = el("div", "tip-block");
+        block.append(el("span", "tip-label", "Neighbors"));
+        const list = el("ul", "tip-list");
+        for (const nb of obj.ospf.neighbors) {
+          const peer = state.data.nodes.find((n) => n.router_id === nb.router_id);
+          const name = peer?.name || nb.router_id || nb.address;
+          list.append(el("li", "", `${name} · ${nb.instance} · ${nb.state}`));
+        }
+        block.append(list);
+        tipEl.append(block);
       }
       if (obj.ospf?.local_networks?.length) tipEl.append(row("Local networks", obj.ospf.local_networks.join(", ")));
       if (obj.ospf?.external_networks?.length) tipEl.append(row("External networks", `${obj.ospf.external_networks.slice(0, 8).join(", ")}${obj.ospf.external_networks.length > 8 ? " …" : ""}`));

@@ -183,10 +183,11 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 
 .node-label {
   font-size: 12px;
+  font-weight: 400;
   fill: var(--text);
   paint-order: stroke;
   stroke: var(--bg);
-  stroke-width: 4px;
+  stroke-width: 2.5px;
   stroke-linejoin: round;
   pointer-events: none;
 }
@@ -239,6 +240,9 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 .tip-row { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.5rem; padding: 0.1rem 0; }
 .tip-label { color: var(--muted); }
 .tip-value { overflow-wrap: anywhere; }
+.tip-block { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.5rem; padding: 0.15rem 0; }
+.tip-list { margin: 0; padding-left: 1rem; }
+.tip-list li { margin: 0 0 0.15rem; }
 .tip-note { margin-top: 0.35rem; color: var(--warn); }
 
 .empty {
@@ -372,7 +376,8 @@ tr.run-sep td { background: var(--bg); color: var(--muted); font-size: 0.75rem; 
     box-shadow: 0 -12px 35px rgb(0 0 0 / 0.3);
     font-size: 0.88rem;
   }
-  .tooltip.sheet .tip-row { grid-template-columns: 7rem 1fr; }
+  .tooltip.sheet .tip-row, .tooltip.sheet .tip-block { grid-template-columns: 7rem 1fr; }
+  .node-label { stroke-width: 2px; }
   .tooltip.sheet .tip-close { font-size: 1.6rem; padding: 0 0.4rem; }
 
   body[data-page="changes"] .topbar {

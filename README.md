@@ -68,7 +68,7 @@ Change history is limited by `history_runs` (default 200).
 
 ## Redaction
 
-`redact = ["address", "sysinfo"]` is the default. Supported keys:
+`redact = ["address"]` is the default. Supported keys:
 
 - `address` — host, addresses, ports, neighbour addresses
 - `sysinfo` — model, RouterOS version, uptime, board

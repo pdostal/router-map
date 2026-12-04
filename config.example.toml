@@ -17,7 +17,7 @@ retries = 0
 resolve = true
 link_cost_breaks = [10, 20, 45, 60, 100]
 history_runs = 200
-redact = ["address", "sysinfo"]
+redact = ["address"]
 
 [[router]]
 name = "rb5009"
