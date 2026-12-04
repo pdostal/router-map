@@ -976,8 +976,8 @@
         if (m) shared.set(m[1], m[2]);
       }
       const annotate = (nets) => nets.map((net) => (shared.has(net) ? `${net} (also ${shared.get(net)})` : net));
-      addFold("Local nets", annotate(obj.ospf?.local_networks || []));
-      addFold("External nets", annotate(obj.ospf?.external_networks || []));
+      addFold("Local", annotate(obj.ospf?.local_networks || []));
+      addFold("External", annotate(obj.ospf?.external_networks || []));
     } else if (kind === "linkgroup") {
       for (const l of obj.links) {
         target.append(row(`OSPFv${l.version}`, `${l.instance} · ${l.area} (${l.area_id})`));
