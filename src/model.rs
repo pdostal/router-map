@@ -74,6 +74,7 @@ pub struct OspfInfo {
     pub neighbors: Vec<NeighborInfo>,
     pub local_networks: Vec<String>,
     pub external_networks: Vec<String>,
+    pub shared_networks: Vec<String>,
     pub lsa_counts: BTreeMap<String, usize>,
 }
 

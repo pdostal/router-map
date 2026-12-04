@@ -14,6 +14,8 @@
   let wrap, root, viewport, W = 1600, H = 1000;
   let view = { k: 1, x: 0, y: 0 }, userZoom = false;
   let tipPinned = false, tipEl;
+  let pinnedTips = [];
+  let tipZ = 20;
   let nodes = new Map(), links = new Map();
   let linkGroups = new Map(), lineByKey = new Map();
   let draggingNode = null;
@@ -67,7 +69,10 @@
       else applyView();
     });
     window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") hideTip(true);
+      if (e.key === "Escape") {
+        hideTip(true);
+        closeAllPinned();
+      }
     });
     applyFocus();
   }
@@ -886,38 +891,52 @@
 
   function showTip(kind, obj, event, pin = false) {
     if (draggingNode) return;
+    if (pin && !isMobile()) {
+      openPinnedTip(kind, obj, event);
+      return;
+    }
     if (!pin && event?.pointerType === "touch") return;
     if (!pin && tipPinned) return;
     if (pin) tipPinned = true;
     tipEl.classList.toggle("sheet", Boolean(pin && isMobile()));
-    tipEl.textContent = "";
+    fillTip(tipEl, kind, obj, pin, () => hideTip(true));
+    tipEl.hidden = false;
+    placeTip(event);
+  }
+
+  function tipTitle(kind, obj) {
+    if (kind === "node") return obj.name;
+    return `${nodes.get(obj.a)?.name || obj.a} ↔ ${nodes.get(obj.b)?.name || obj.b}`;
+  }
+
+  function fillTip(target, kind, obj, pinned, onClose) {
+    target.textContent = "";
     const head = el("div", "tip-head");
-    const h = el("strong", "", kind === "node" ? obj.name : `${nodes.get(obj.a)?.name || obj.a} ↔ ${nodes.get(obj.b)?.name || obj.b}`);
-    head.append(h);
-    if (pin) {
+    head.append(el("strong", "", tipTitle(kind, obj)));
+    if (pinned) {
       const x = el("button", "tip-close", "×");
       x.type = "button";
-      x.addEventListener("click", () => hideTip(true));
+      x.addEventListener("click", onClose);
       head.append(x);
     }
-    tipEl.append(head);
+    target.append(head);
 
     if (kind === "node") {
-      if (obj.desc) tipEl.append(el("div", "tip-desc", obj.desc));
-      if (obj.status.state === "unreachable" && obj.status.error) tipEl.append(row("Error", obj.status.error));
-      if (obj.transport) tipEl.append(row("Address", `${obj.transport.host}:${obj.transport.port} (${obj.transport.protocol})`));
-      if (obj.addresses?.length) tipEl.append(row("Addresses", obj.addresses.join(", ")));
-      if (obj.tags?.length) tipEl.append(row("Tags", obj.tags.join(", ")));
-      if (obj.router_id) tipEl.append(row("Router ID", obj.router_id));
+      if (obj.desc) target.append(el("div", "tip-desc", obj.desc));
+      if (obj.status.state === "unreachable" && obj.status.error) target.append(row("Error", obj.status.error));
+      if (obj.transport) target.append(row("Address", `${obj.transport.host}:${obj.transport.port} (${obj.transport.protocol})`));
+      if (obj.addresses?.length) target.append(row("Addresses", obj.addresses.join(", ")));
+      if (obj.tags?.length) target.append(row("Tags", obj.tags.join(", ")));
+      if (obj.router_id) target.append(row("Router ID", obj.router_id));
       if (obj.sys) {
         const s = [obj.sys.model, obj.sys.version, obj.sys.uptime].filter(Boolean).join(" · ");
-        if (s) tipEl.append(row("System", s));
+        if (s) target.append(row("System", s));
       }
       if (obj.ospf?.instances?.length) {
-        tipEl.append(row("Instances", obj.ospf.instances.map((i) => `${i.name} (v${i.version})`).join(", ")));
+        target.append(row("Instances", obj.ospf.instances.map((i) => `${i.name} (v${i.version})`).join(", ")));
       }
       if (obj.ospf?.areas?.length) {
-        tipEl.append(row("Areas", obj.ospf.areas.map((a) => `${a.name} ${a.area_id}`).join(", ")));
+        target.append(row("Areas", obj.ospf.areas.map((a) => `${a.name} ${a.area_id}`).join(", ")));
       }
       if (obj.ospf?.neighbors?.length) {
         const block = el("div", "tip-block");
@@ -938,13 +957,21 @@
           list.append(el("li", "", `${nb.name} · ${nb.instance} · ${nb.state}`));
         }
         block.append(list);
-        tipEl.append(block);
+        target.append(block);
       }
-      if (obj.ospf?.local_networks?.length) tipEl.append(row("Local networks", obj.ospf.local_networks.join(", ")));
-      if (obj.ospf?.external_networks?.length) tipEl.append(row("External networks", `${obj.ospf.external_networks.slice(0, 8).join(", ")}${obj.ospf.external_networks.length > 8 ? " …" : ""}`));
+      if (obj.ospf?.local_networks?.length) target.append(row("Local networks", obj.ospf.local_networks.join(", ")));
+      if (obj.ospf?.external_networks?.length) target.append(row("External networks", `${obj.ospf.external_networks.slice(0, 8).join(", ")}${obj.ospf.external_networks.length > 8 ? " …" : ""}`));
+      if (obj.ospf?.shared_networks?.length) {
+        const block = el("div", "tip-block");
+        block.append(el("span", "tip-label", "Shared networks"));
+        const list = el("ul", "tip-list");
+        for (const net of obj.ospf.shared_networks) list.append(el("li", "", net));
+        block.append(list);
+        target.append(block);
+      }
     } else if (kind === "linkgroup") {
       for (const l of obj.links) {
-        tipEl.append(row(`OSPFv${l.version}`, `${l.instance} · ${l.area} (${l.area_id})`));
+        target.append(row(`OSPFv${l.version}`, `${l.instance} · ${l.area} (${l.area_id})`));
         for (const d of l.directions) {
           const from = nodes.get(d.from)?.name || d.from;
           const bits = [
@@ -955,13 +982,76 @@
             (d.source || "").includes("lsa") ? "from LSDB" : null,
             d.paths?.length ? d.paths.join(", ") : null,
           ].filter(Boolean).join(" · ");
-          tipEl.append(row(from, bits));
+          target.append(row(from, bits));
         }
       }
     }
+  }
 
-    tipEl.hidden = false;
-    placeTip(event);
+  function openPinnedTip(kind, obj, event) {
+    const key = kind === "node" ? `node:${obj.id}` : `link:${obj.key}`;
+    const existing = pinnedTips.find((t) => t.key === key);
+    if (existing) {
+      existing.el.style.zIndex = ++tipZ;
+      return;
+    }
+    const box = document.createElement("div");
+    box.className = "tooltip tip-pinned";
+    fillTip(box, kind, obj, true, () => removePinnedTip(box));
+    document.body.append(box);
+    positionPinned(box, event);
+    box.style.zIndex = ++tipZ;
+    box.addEventListener("pointerdown", () => {
+      box.style.zIndex = ++tipZ;
+    });
+    makePinnedDraggable(box);
+    pinnedTips.push({ key, el: box });
+  }
+
+  function positionPinned(box, event) {
+    const tw = box.offsetWidth, th = box.offsetHeight;
+    const x = clamp(event.clientX + 14, 8, Math.max(8, window.innerWidth - tw - 8));
+    const y = clamp(event.clientY + 14, 8, Math.max(8, window.innerHeight - th - 8));
+    box.style.left = `${x}px`;
+    box.style.top = `${y}px`;
+  }
+
+  function makePinnedDraggable(box) {
+    const handle = box.querySelector(".tip-head");
+    if (!handle) return;
+    handle.classList.add("drag-handle");
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".tip-close")) return;
+      e.preventDefault();
+      const r = box.getBoundingClientRect();
+      const ox = e.clientX - r.left, oy = e.clientY - r.top;
+      const move = (ev) => {
+        const x = clamp(ev.clientX - ox, 8, Math.max(8, window.innerWidth - r.width - 8));
+        const y = clamp(ev.clientY - oy, 8, Math.max(8, window.innerHeight - r.height - 8));
+        box.style.left = `${x}px`;
+        box.style.top = `${y}px`;
+      };
+      const up = () => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", up);
+        handle.removeEventListener("pointercancel", up);
+      };
+      handle.setPointerCapture(e.pointerId);
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", up, { once: true });
+      handle.addEventListener("pointercancel", up, { once: true });
+    });
+  }
+
+  function removePinnedTip(box) {
+    const i = pinnedTips.findIndex((t) => t.el === box);
+    if (i >= 0) pinnedTips.splice(i, 1);
+    box.remove();
+  }
+
+  function closeAllPinned() {
+    for (const t of pinnedTips) t.el.remove();
+    pinnedTips = [];
   }
 
   function row(label, value) {

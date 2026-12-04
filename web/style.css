@@ -235,6 +235,9 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
   pointer-events: auto;
 }
 .tip-head { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 0.35rem; }
+.tip-pinned { position: fixed; max-height: 70vh; overflow: auto; }
+.tip-pinned .tip-head { cursor: move; user-select: none; touch-action: none; }
+.tip-pinned .tip-head strong { pointer-events: none; }
 .tip-close { border: 0; background: transparent; cursor: pointer; font-size: 1.1rem; line-height: 1; color: var(--muted); }
 .tip-desc { color: var(--muted); margin-bottom: 0.35rem; }
 .tip-row { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.5rem; padding: 0.1rem 0; }

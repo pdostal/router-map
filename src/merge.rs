@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::IpAddr;
 
 use crate::config::{Config, DeviceConfig, RouterConfig};
@@ -43,6 +43,7 @@ pub async fn build(
                 neighbors: router.neighbors.clone(),
                 local_networks: local_networks(router),
                 external_networks: Vec::new(),
+                shared_networks: Vec::new(),
                 lsa_counts: router.lsa_counts.clone(),
             };
             node.sys = router.sys.clone();
@@ -286,6 +287,7 @@ pub async fn build(
             .areas
             .sort_by(|a, b| (&a.instance, &a.name).cmp(&(&b.instance, &b.name)));
     }
+    annotate_shared_networks(&mut nodes, &mut warnings);
 
     // Routers that were not part of the poll result (rare) stay unreachable.
     for r in &cfg.routers {
@@ -567,6 +569,50 @@ fn local_networks(router: &PolledRouter) -> Vec<String> {
     nets
 }
 
+fn annotate_shared_networks(nodes: &mut BTreeMap<String, Node>, warnings: &mut Vec<String>) {
+    let mut owners: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for node in nodes.values() {
+        for net in node
+            .ospf
+            .local_networks
+            .iter()
+            .chain(node.ospf.external_networks.iter())
+        {
+            if net == "fe00::/16" {
+                continue;
+            }
+            owners
+                .entry(net.clone())
+                .or_default()
+                .insert(node.name.clone());
+        }
+    }
+    for (net, names) in owners {
+        if names.len() < 2 {
+            continue;
+        }
+        let list = names.iter().cloned().collect::<Vec<_>>().join(", ");
+        warnings.push(format!("network {net} advertised by {list}"));
+        for node in nodes.values_mut() {
+            if names.contains(&node.name) {
+                let others = names
+                    .iter()
+                    .filter(|n| **n != node.name)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                node.ospf
+                    .shared_networks
+                    .push(format!("{net} (also {others})"));
+            }
+        }
+    }
+    for node in nodes.values_mut() {
+        node.ospf.shared_networks.sort();
+        node.ospf.shared_networks.dedup();
+    }
+}
+
 fn place_nodes(graph: &mut Graph) {
     let (w, h) = (graph.canvas[0] as f64, graph.canvas[1] as f64);
     let mut occupied: Vec<(f64, f64)> = graph
@@ -656,5 +702,37 @@ mod tests {
     fn normalizes_ips_and_interfaces() {
         assert_eq!(norm(" 192.0.2.1%eth0 "), "192.0.2.1");
         assert_eq!(norm("2001:DB8::1"), "2001:db8::1");
+    }
+}
+
+#[cfg(test)]
+mod shared_tests {
+    use super::*;
+    use crate::model::OspfInfo;
+
+    fn node(name: &str, nets: &[&str]) -> Node {
+        Node {
+            name: name.into(),
+            ospf: OspfInfo {
+                local_networks: nets.iter().map(|s| s.to_string()).collect(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn finds_shared_networks_and_ignores_fe00() {
+        let mut nodes = BTreeMap::from([
+            ("a".into(), node("a", &["10.0.0.0/24", "fe00::/16"])),
+            ("b".into(), node("b", &["10.0.0.0/24", "fe00::/16"])),
+        ]);
+        let mut warnings = vec![];
+        annotate_shared_networks(&mut nodes, &mut warnings);
+        assert_eq!(warnings, vec!["network 10.0.0.0/24 advertised by a, b"]);
+        assert_eq!(
+            nodes["a"].ospf.shared_networks,
+            vec!["10.0.0.0/24 (also b)"]
+        );
     }
 }
