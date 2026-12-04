@@ -221,6 +221,11 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 .legend .dot.device { border-style: dashed; border-color: var(--static); }
 .legend .dot.discovered { border-color: var(--accent); border-style: dotted; }
 
+.tooltip:not(.tip-pinned):not(.sheet) {
+  height: 500px;
+  max-height: 500px;
+  overflow: auto;
+}
 .tooltip {
   position: absolute;
   z-index: 20;
