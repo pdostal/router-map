@@ -959,15 +959,16 @@
         block.append(list);
         target.append(block);
       }
-      if (obj.ospf?.local_networks?.length) target.append(row("Local networks", obj.ospf.local_networks.join(", ")));
-      if (obj.ospf?.external_networks?.length) target.append(row("External networks", `${obj.ospf.external_networks.slice(0, 8).join(", ")}${obj.ospf.external_networks.length > 8 ? " …" : ""}`));
-      if (obj.ospf?.shared_networks?.length) {
-        const block = el("div", "tip-block");
-        block.append(el("span", "tip-label", "Shared networks"));
-        const list = el("ul", "tip-list");
-        for (const net of obj.ospf.shared_networks) list.append(el("li", "", net));
-        block.append(list);
-        target.append(block);
+      const shared = new Map();
+      for (const entry of obj.ospf?.shared_networks || []) {
+        const m = entry.match(/^(\S+) \(also (.*)\)$/);
+        if (m) shared.set(m[1], m[2]);
+      }
+      const annotate = (nets) => nets.map((net) => (shared.has(net) ? `${net} (also ${shared.get(net)})` : net));
+      if (obj.ospf?.local_networks?.length) target.append(row("Local networks", annotate(obj.ospf.local_networks).join(", ")));
+      if (obj.ospf?.external_networks?.length) {
+        const nets = annotate(obj.ospf.external_networks);
+        target.append(row("External networks", `${nets.slice(0, 8).join(", ")}${nets.length > 8 ? " …" : ""}`));
       }
     } else if (kind === "linkgroup") {
       for (const l of obj.links) {
