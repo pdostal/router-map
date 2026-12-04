@@ -235,7 +235,16 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
   pointer-events: auto;
 }
 .tip-head { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 0.35rem; }
-.tip-pinned { position: fixed; max-height: 70vh; overflow: auto; }
+.tip-pinned {
+  position: fixed;
+  width: 26rem;
+  height: 800px;
+  max-height: calc(100vh - 16px);
+  min-width: 16rem;
+  min-height: 8rem;
+  resize: both;
+  overflow: auto;
+}
 .tip-pinned .tip-head { cursor: move; user-select: none; touch-action: none; }
 .tip-pinned .tip-head strong { pointer-events: none; }
 .tip-close { border: 0; background: transparent; cursor: pointer; font-size: 1.1rem; line-height: 1; color: var(--muted); }
@@ -246,6 +255,10 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 .tip-block { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.5rem; padding: 0.15rem 0; }
 .tip-list { margin: 0; padding-left: 1rem; }
 .tip-list li { margin: 0 0 0.15rem; }
+.tip-details { margin: 0.3rem 0; }
+.tip-details > summary { cursor: pointer; color: var(--muted); font-size: 0.78rem; padding: 0.15rem 0; }
+.tip-details[open] > summary { margin-bottom: 0.15rem; }
+.tip-details > .tip-list { margin: 0.1rem 0 0.2rem; }
 .tip-note { margin-top: 0.35rem; color: var(--warn); }
 
 .empty {
