@@ -187,7 +187,7 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
   fill: var(--text);
   paint-order: stroke;
   stroke: var(--bg);
-  stroke-width: 2.5px;
+  stroke-width: 2px;
   stroke-linejoin: round;
   pointer-events: none;
 }
@@ -377,7 +377,7 @@ tr.run-sep td { background: var(--bg); color: var(--muted); font-size: 0.75rem; 
     font-size: 0.88rem;
   }
   .tooltip.sheet .tip-row, .tooltip.sheet .tip-block { grid-template-columns: 7rem 1fr; }
-  .node-label { stroke-width: 2px; }
+  .node-label { stroke-width: 1.5px; }
   .tooltip.sheet .tip-close { font-size: 1.6rem; padding: 0 0.4rem; }
 
   body[data-page="changes"] .topbar {

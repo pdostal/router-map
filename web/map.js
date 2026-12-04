@@ -323,7 +323,7 @@
           preserveAspectRatio: "xMidYMid meet",
         }));
       }
-      const label = svg("text", { y: size / 2 + 16, class: "node-label", "text-anchor": "middle" });
+      const label = svg("text", { y: size / 2 + 19, class: "node-label", "text-anchor": "middle" });
       label.textContent = n.name;
       label.dataset.auto = String(n.kind === "discovered");
       label.dataset.priority = n.kind === "router" ? "0" : n.kind === "device" ? "1" : "2";
@@ -923,10 +923,19 @@
         const block = el("div", "tip-block");
         block.append(el("span", "tip-label", "Neighbors"));
         const list = el("ul", "tip-list");
-        for (const nb of obj.ospf.neighbors) {
-          const peer = state.data.nodes.find((n) => n.router_id === nb.router_id);
-          const name = peer?.name || nb.router_id || nb.address;
-          list.append(el("li", "", `${name} · ${nb.instance} · ${nb.state}`));
+        const rows = obj.ospf.neighbors
+          .map((nb) => {
+            const peer = state.data.nodes.find((n) => n.router_id === nb.router_id);
+            return { name: peer?.name || nb.router_id || nb.address, instance: nb.instance, state: nb.state };
+          })
+          .sort(
+            (a, b) =>
+              a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) ||
+              a.instance.localeCompare(b.instance) ||
+              a.state.localeCompare(b.state),
+          );
+        for (const nb of rows) {
+          list.append(el("li", "", `${nb.name} · ${nb.instance} · ${nb.state}`));
         }
         block.append(list);
         tipEl.append(block);
