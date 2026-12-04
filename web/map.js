@@ -938,10 +938,24 @@
       if (obj.ospf?.areas?.length) {
         target.append(row("Areas", obj.ospf.areas.map((a) => `${a.name} ${a.area_id}`).join(", ")));
       }
-      if (obj.ospf?.neighbors?.length) {
-        const block = el("div", "tip-block");
-        block.append(el("span", "tip-label", "Neighbors"));
+      const addFold = (label, items) => {
+        if (!items.length) return;
+        const block = el("div", "tip-block tip-fold");
+        const toggle = el("button", "tip-label fold-toggle", `${label} (${items.length})`);
+        toggle.type = "button";
+        toggle.setAttribute("aria-expanded", "true");
         const list = el("ul", "tip-list");
+        for (const item of items) list.append(el("li", "", item));
+        toggle.addEventListener("click", () => {
+          const folded = !list.hidden;
+          list.hidden = folded;
+          toggle.classList.toggle("closed", folded);
+          toggle.setAttribute("aria-expanded", String(!folded));
+        });
+        block.append(toggle, list);
+        target.append(block);
+      };
+      if (obj.ospf?.neighbors?.length) {
         const rows = obj.ospf.neighbors
           .map((nb) => {
             const peer = state.data.nodes.find((n) => n.router_id === nb.router_id);
@@ -952,12 +966,9 @@
               a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) ||
               a.instance.localeCompare(b.instance) ||
               a.state.localeCompare(b.state),
-          );
-        for (const nb of rows) {
-          list.append(el("li", "", `${nb.name} · ${nb.instance} · ${nb.state}`));
-        }
-        block.append(list);
-        target.append(block);
+          )
+          .map((nb) => `${nb.name} · ${nb.instance} · ${nb.state}`);
+        addFold("Neighbors", rows);
       }
       const shared = new Map();
       for (const entry of obj.ospf?.shared_networks || []) {
@@ -965,25 +976,8 @@
         if (m) shared.set(m[1], m[2]);
       }
       const annotate = (nets) => nets.map((net) => (shared.has(net) ? `${net} (also ${shared.get(net)})` : net));
-      const addNetworks = (label, nets) => {
-        if (!nets.length) return;
-        const block = el("div", "tip-block tip-fold");
-        const toggle = el("button", "tip-label fold-toggle", `${label} (${nets.length})`);
-        toggle.type = "button";
-        toggle.setAttribute("aria-expanded", "true");
-        const list = el("ul", "tip-list");
-        for (const net of annotate(nets)) list.append(el("li", "", net));
-        toggle.addEventListener("click", () => {
-          const folded = !list.hidden;
-          list.hidden = folded;
-          toggle.classList.toggle("closed", folded);
-          toggle.setAttribute("aria-expanded", String(!folded));
-        });
-        block.append(toggle, list);
-        target.append(block);
-      };
-      addNetworks("Local networks", obj.ospf?.local_networks || []);
-      addNetworks("External networks", obj.ospf?.external_networks || []);
+      addFold("Local nets", annotate(obj.ospf?.local_networks || []));
+      addFold("External nets", annotate(obj.ospf?.external_networks || []));
     } else if (kind === "linkgroup") {
       for (const l of obj.links) {
         target.append(row(`OSPFv${l.version}`, `${l.instance} · ${l.area} (${l.area_id})`));

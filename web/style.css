@@ -258,7 +258,19 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
   opacity: 0.6;
   pointer-events: none;
 }
-.tip-pinned .tip-head { cursor: move; user-select: none; touch-action: none; }
+.tip-pinned .tip-head,
+.tooltip.sheet .tip-head {
+  position: sticky;
+  top: -0.6rem;
+  z-index: 2;
+  margin: -0.6rem -0.7rem 0.35rem;
+  padding: 0.6rem 0.7rem 0.35rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
 .tip-pinned .tip-head strong { pointer-events: none; }
 .tip-close { border: 0; background: transparent; cursor: pointer; font-size: 1.1rem; line-height: 1; color: var(--muted); }
 .tip-desc { color: var(--muted); margin-bottom: 0.35rem; }
