@@ -967,13 +967,20 @@
       const annotate = (nets) => nets.map((net) => (shared.has(net) ? `${net} (also ${shared.get(net)})` : net));
       const addNetworks = (label, nets) => {
         if (!nets.length) return;
-        const details = el("details", "tip-details");
-        details.open = true;
-        details.append(el("summary", "tip-summary", `${label} (${nets.length})`));
+        const block = el("div", "tip-block tip-fold");
+        const toggle = el("button", "tip-label fold-toggle", `${label} (${nets.length})`);
+        toggle.type = "button";
+        toggle.setAttribute("aria-expanded", "true");
         const list = el("ul", "tip-list");
         for (const net of annotate(nets)) list.append(el("li", "", net));
-        details.append(list);
-        target.append(details);
+        toggle.addEventListener("click", () => {
+          const folded = !list.hidden;
+          list.hidden = folded;
+          toggle.classList.toggle("closed", folded);
+          toggle.setAttribute("aria-expanded", String(!folded));
+        });
+        block.append(toggle, list);
+        target.append(block);
       };
       addNetworks("Local networks", obj.ospf?.local_networks || []);
       addNetworks("External networks", obj.ospf?.external_networks || []);

@@ -255,10 +255,19 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 .tip-block { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.5rem; padding: 0.15rem 0; }
 .tip-list { margin: 0; padding-left: 1rem; }
 .tip-list li { margin: 0 0 0.15rem; }
-.tip-details { margin: 0.3rem 0; }
-.tip-details > summary { cursor: pointer; color: var(--muted); font-size: 0.78rem; padding: 0.15rem 0; }
-.tip-details[open] > summary { margin-bottom: 0.15rem; }
-.tip-details > .tip-list { margin: 0.1rem 0 0.2rem; }
+.fold-toggle {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+.fold-toggle::before { content: "▾ "; }
+.fold-toggle.closed::before { content: "▸ "; }
+.fold-toggle:hover { color: var(--text); }
 .tip-note { margin-top: 0.35rem; color: var(--warn); }
 
 .empty {
