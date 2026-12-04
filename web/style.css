@@ -222,7 +222,6 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 .legend .dot.discovered { border-color: var(--accent); border-style: dotted; }
 
 .tooltip:not(.tip-pinned):not(.sheet) {
-  height: 500px;
   max-height: 500px;
   overflow: auto;
 }
@@ -243,7 +242,7 @@ h1 { font-size: 1rem; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 .tip-pinned {
   position: fixed;
   width: 26rem;
-  height: 800px;
+  max-height: 800px;
   min-width: 16rem;
   min-height: 8rem;
   box-sizing: border-box;
